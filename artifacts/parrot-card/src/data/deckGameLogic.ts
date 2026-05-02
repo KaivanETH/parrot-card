@@ -492,3 +492,139 @@ export function runEnemyTurn(state: GameState): GameState {
 export function endPlayerTurn(state: GameState): GameState {
   return { ...state, isPlayerTurn: false, isEnemyThinking: true, selectedCardIdx: null, selectedMinionId: null, selectMode: "none" };
 }
+
+// ─── Step-by-step enemy turn (for animated playback) ─────────────────────────
+
+export type EnemyActionType = "turn-start" | "play" | "attack-minion" | "attack-hero" | "turn-end";
+
+export interface EnemyTurnStep {
+  state: GameState;
+  action: EnemyActionType;
+  attackerId?: string;
+  targetId?: string;
+  targetIsHero?: boolean;
+}
+
+export function buildEnemyTurnSteps(state: GameState): EnemyTurnStep[] {
+  const steps: EnemyTurnStep[] = [];
+
+  // 1. Start enemy turn: mana ramp + draw
+  const newMaxMana = Math.min(10, state.enemy.maxMana + 1);
+  const { hero: enemyWithCard, entries: drawEntries } = drawCards(state.enemy, 1, false);
+  let enemy: HeroState = {
+    ...enemyWithCard,
+    mana: newMaxMana,
+    maxMana: newMaxMana,
+    board: enemyWithCard.board.map((m) => {
+      const afterPoison = m.poisoned ? { ...m, currentHP: m.currentHP - 1, poisonTurns: m.poisonTurns - 1 } : m;
+      return { ...afterPoison, poisoned: afterPoison.poisonTurns > 0, canAttack: true, hasAttacked: false };
+    }),
+  };
+  let player = { ...state.player };
+  let logs: BattleEntry[] = [...state.logs, entry("⚔️  Enemy turn...", "system"), ...drawEntries];
+
+  const base = (extra?: Partial<GameState>): GameState => ({
+    ...state, enemy, player, logs,
+    isEnemyThinking: true, isPlayerTurn: false,
+    selectedCardIdx: null, selectedMinionId: null, selectMode: "none",
+    ...extra,
+  });
+
+  steps.push({ state: base(), action: "turn-start" });
+
+  // 2. Play cards one by one
+  const sortedCards = [...enemy.hand]
+    .filter((c) => MANA_COST[c.tier] <= enemy.mana && enemy.board.length < MAX_BOARD_SIZE)
+    .sort((a, b) => MANA_COST[b.tier] - MANA_COST[a.tier]);
+
+  for (const card of sortedCards) {
+    const cost = MANA_COST[card.tier];
+    if (enemy.mana < cost || enemy.board.length >= MAX_BOARD_SIZE) break;
+    const minion = createMinion(card);
+    const readyMinion = minion.hasRush ? { ...minion, canAttack: true } : minion;
+    enemy = { ...enemy, mana: enemy.mana - cost, hand: enemy.hand.filter((c) => c !== card), board: [...enemy.board, readyMinion] };
+    const kwTag = readyMinion.hasRush ? " ⚡Rush" : readyMinion.hasLifesteal ? " ♥Lifesteal" : readyMinion.hasTaunt ? " 🛡Taunt" : "";
+    logs = [...logs, entry(`Enemy played ${readyMinion.card.name}${kwTag} (${readyMinion.atk}/${readyMinion.currentHP})!`, "enemy")];
+    steps.push({ state: base(), action: "play" });
+  }
+
+  // 3. Attack with each enemy minion, one at a time
+  for (const snap of [...enemy.board]) {
+    const currentMinion = enemy.board.find((m) => m.instanceId === snap.instanceId);
+    if (!currentMinion || !currentMinion.canAttack || currentMinion.hasAttacked) continue;
+
+    if (player.board.length > 0) {
+      // Attack a player minion (prefer taunts)
+      const taunts = player.board.filter((m) => m.hasTaunt);
+      const targets = taunts.length > 0 ? taunts : player.board;
+      const target = targets[Math.floor(Math.random() * targets.length)];
+
+      let updatedTarget = { ...target };
+      let updatedMinion = { ...currentMinion, hasAttacked: true };
+      const newLogs: BattleEntry[] = [];
+
+      if (target.isDivineShield) {
+        updatedTarget = { ...target, isDivineShield: false };
+        newLogs.push(entry(`Your ${target.card.name} divine shield blocked!`, "system"));
+      } else {
+        updatedTarget = { ...target, currentHP: target.currentHP - currentMinion.atk };
+        newLogs.push(entry(`Enemy ${currentMinion.card.name} attacks your ${target.card.name} for ${currentMinion.atk} dmg.`, "enemy"));
+        if (currentMinion.hasLifesteal) {
+          enemy = { ...enemy, hp: Math.min(enemy.maxHP, enemy.hp + currentMinion.atk) };
+          newLogs.push(entry(`♥ Enemy Lifesteal restores ${currentMinion.atk} HP!`, "enemy"));
+        }
+      }
+      updatedMinion = { ...updatedMinion, currentHP: updatedMinion.currentHP - target.atk };
+      if (target.atk > 0) newLogs.push(entry(`Your ${target.card.name} counter-attacks for ${target.atk} dmg.`, "player"));
+      if (updatedTarget.currentHP <= 0) newLogs.push(entry(`Your ${target.card.name} was destroyed!`, "death"));
+      if (updatedMinion.currentHP <= 0) newLogs.push(entry(`Enemy ${currentMinion.card.name} was destroyed!`, "death"));
+
+      player = { ...player, board: player.board.map((m) => m.instanceId === target.instanceId ? updatedTarget : m).filter((m) => m.currentHP > 0) };
+      enemy = { ...enemy, board: enemy.board.map((m) => m.instanceId === currentMinion.instanceId ? updatedMinion : m).filter((m) => m.currentHP > 0) };
+      logs = [...logs, ...newLogs];
+
+      if (player.hp <= 0) {
+        steps.push({ state: base({ phase: "game-over", winner: "enemy", isEnemyThinking: false }), action: "attack-minion", attackerId: currentMinion.instanceId, targetId: target.instanceId });
+        return steps;
+      }
+      steps.push({ state: base(), action: "attack-minion", attackerId: currentMinion.instanceId, targetId: target.instanceId });
+
+    } else {
+      // Attack player hero
+      const dmg = Math.max(0, currentMinion.atk - player.armor);
+      player = { ...player, hp: player.hp - dmg, armor: Math.max(0, player.armor - currentMinion.atk) };
+      const updatedMinion = { ...currentMinion, hasAttacked: true };
+      enemy = { ...enemy, board: enemy.board.map((m) => m.instanceId === currentMinion.instanceId ? updatedMinion : m) };
+      const newLogs: BattleEntry[] = [entry(`Enemy ${currentMinion.card.name} attacks your hero for ${currentMinion.atk} damage!`, "enemy")];
+      if (currentMinion.hasLifesteal) {
+        enemy = { ...enemy, hp: Math.min(enemy.maxHP, enemy.hp + dmg) };
+        newLogs.push(entry(`♥ Enemy Lifesteal restores ${dmg} HP!`, "enemy"));
+      }
+      logs = [...logs, ...newLogs];
+
+      if (player.hp <= 0) {
+        steps.push({ state: base({ phase: "game-over", winner: "enemy", isEnemyThinking: false }), action: "attack-hero", attackerId: currentMinion.instanceId, targetIsHero: true });
+        return steps;
+      }
+      steps.push({ state: base(), action: "attack-hero", attackerId: currentMinion.instanceId, targetIsHero: true });
+    }
+  }
+
+  // 4. End enemy turn: player draws, gets mana
+  const nextTurn = state.turn + 1;
+  const nextPlayerMaxMana = Math.min(10, player.maxMana + 1);
+  const { hero: playerAfterDraw, entries: playerDrawEntries } = drawCards(player, 1, true);
+  const updatedPlayer: HeroState = {
+    ...playerAfterDraw, mana: nextPlayerMaxMana, maxMana: nextPlayerMaxMana,
+    board: playerAfterDraw.board.map((m) => {
+      const afterPoison = m.poisoned ? { ...m, currentHP: m.currentHP - 1, poisonTurns: m.poisonTurns - 1 } : m;
+      return { ...afterPoison, poisoned: afterPoison.poisonTurns > 0, canAttack: true, hasAttacked: false };
+    }),
+  };
+  logs = [...logs, ...playerDrawEntries, entry(`Turn ${nextTurn}: Your turn!`, "system")];
+  steps.push({
+    state: { ...state, turn: nextTurn, isPlayerTurn: true, player: updatedPlayer, enemy, selectedCardIdx: null, selectedMinionId: null, selectMode: "none", isEnemyThinking: false, logs },
+    action: "turn-end",
+  });
+  return steps;
+}

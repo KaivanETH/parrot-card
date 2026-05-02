@@ -12,7 +12,8 @@ import {
   attackEnemyMinion,
   attackEnemyHero,
   endPlayerTurn,
-  runEnemyTurn,
+  buildEnemyTurnSteps,
+  EnemyTurnStep,
   MANA_COST,
   MAX_BOARD_SIZE,
 } from "@/data/deckGameLogic";
@@ -69,10 +70,10 @@ function ManaCrystals({ mana, maxMana }: { mana: number; maxMana: number }) {
 
 // ─── Hero Portrait ────────────────────────────────────────────────────────────
 function HeroPortrait({
-  image, hp, maxHP, armor, isEnemy, isTargetable, onClick,
+  image, hp, maxHP, armor, isEnemy, isTargetable, isHit, onClick,
 }: {
   image: string; hp: number; maxHP: number; armor: number;
-  isEnemy: boolean; isTargetable?: boolean; onClick?: () => void;
+  isEnemy: boolean; isTargetable?: boolean; isHit?: boolean; onClick?: () => void;
 }) {
   const toSrc = useBasePath();
   const hpPct = Math.max(0, (hp / maxHP) * 100);
@@ -86,26 +87,38 @@ function HeroPortrait({
       className={`flex flex-col items-center gap-1 ${isTargetable ? "cursor-pointer" : "cursor-default"}`}
     >
       {/* Circle portrait */}
-      <div className={[
-        "relative w-20 h-20 rounded-full border-4 overflow-hidden transition-all duration-200",
-        isEnemy ? "border-rose-500" : "border-emerald-500",
-        isTargetable ? "border-pink-400 shadow-[0_0_24px_rgba(236,72,153,0.9)]" : "",
-      ].join(" ")}>
+      <motion.div
+        animate={isHit ? { x: [-8, 8, -6, 6, -3, 0], scale: [1, 1.05, 1] } : {}}
+        transition={{ duration: 0.35 }}
+        className={[
+          "relative w-20 h-20 rounded-full border-4 overflow-hidden transition-all duration-200",
+          isEnemy ? "border-rose-500" : "border-emerald-500",
+          isTargetable ? "border-pink-400 shadow-[0_0_24px_rgba(236,72,153,0.9)]" : "",
+          isHit ? "border-red-400 shadow-[0_0_30px_rgba(239,68,68,0.9)]" : "",
+        ].join(" ")}
+      >
         <img src={toSrc(image)} alt="hero" className="w-full h-full object-cover" />
-        {isTargetable && (
+        {isHit && (
+          <motion.div
+            className="absolute inset-0 bg-red-500/60"
+            initial={{ opacity: 1 }}
+            animate={{ opacity: 0 }}
+            transition={{ duration: 0.35 }}
+          />
+        )}
+        {isTargetable && !isHit && (
           <motion.div
             className="absolute inset-0 bg-pink-500/25"
             animate={{ opacity: [0.25, 0.5, 0.25] }}
             transition={{ repeat: Infinity, duration: 0.8 }}
           />
         )}
-        {/* Sword attack button overlay */}
-        {isTargetable && (
+        {isTargetable && !isHit && (
           <div className="absolute inset-0 flex items-center justify-center">
             <Swords className="text-white drop-shadow-lg" size={28} />
           </div>
         )}
-      </div>
+      </motion.div>
 
       {/* HP bar */}
       <div className="w-20 h-2 bg-zinc-700/80 rounded-full overflow-hidden border border-zinc-600">
@@ -545,8 +558,11 @@ export default function DeckBattle() {
     targetId: string;
     phase: "charging" | "impact";
     targetIsHero: boolean;
+    fromEnemy: boolean;
   } | null>(null);
   const [logOpen, setLogOpen] = useState(false);
+
+  const enemyCancelRef = useRef(false);
 
   // Trigger shake
   const doShake = useCallback((side: "player" | "enemy") => {
@@ -554,21 +570,55 @@ export default function DeckBattle() {
     setTimeout(() => setShake(null), 500);
   }, []);
 
-  // Enemy AI runs automatically after end turn
-  useEffect(() => {
-    if (!game.isPlayerTurn && game.isEnemyThinking && game.phase === "playing") {
-      const t = setTimeout(() => {
-        doShake("player");
-        setGame((g) => runEnemyTurn(g));
-      }, 1800);
-      return () => clearTimeout(t);
+  const sleep = (ms: number) => new Promise<void>((res) => setTimeout(res, ms));
+
+  // Step-by-step enemy turn animation
+  const runEnemyTurnAnimated = useCallback(async (steps: EnemyTurnStep[]) => {
+    enemyCancelRef.current = false;
+    for (const { state: nextState, action, attackerId, targetId, targetIsHero } of steps) {
+      if (enemyCancelRef.current) break;
+
+      if (action === "attack-minion" || action === "attack-hero") {
+        // Phase 1 — charging: enemy minion glows, no damage yet
+        setAttackAnim({ attackerId: attackerId!, targetId: targetId ?? "hero", phase: "charging", targetIsHero: !!targetIsHero, fromEnemy: true });
+        await sleep(550);
+        if (enemyCancelRef.current) break;
+
+        // Phase 2 — impact: target flashes red
+        setAttackAnim((p) => p ? { ...p, phase: "impact" } : null);
+        if (targetIsHero) doShake("player");
+        await sleep(420);
+        if (enemyCancelRef.current) break;
+
+        // Apply damage state + clear anim
+        setAttackAnim(null);
+        setGame(nextState);
+        await sleep(650);
+
+      } else if (action === "play") {
+        // Enemy plays a card — apply state and pause so player can see
+        setGame(nextState);
+        await sleep(900);
+
+      } else if (action === "turn-start") {
+        setGame(nextState);
+        await sleep(700);
+
+      } else {
+        // turn-end: restore player turn immediately
+        setGame(nextState);
+      }
     }
-  }, [game.isPlayerTurn, game.isEnemyThinking, game.phase, doShake]);
+    enemyCancelRef.current = false;
+  }, [doShake]);
 
   const handleEndTurn = useCallback(() => {
-    if (!game.isPlayerTurn || game.isEnemyThinking) return;
-    setGame((g) => endPlayerTurn(g));
-  }, [game.isPlayerTurn, game.isEnemyThinking]);
+    if (!game.isPlayerTurn || game.isEnemyThinking || attackAnim) return;
+    const thinkingState = endPlayerTurn(game);
+    const steps = buildEnemyTurnSteps(thinkingState);
+    setGame(thinkingState);
+    runEnemyTurnAnimated(steps);
+  }, [game, attackAnim, runEnemyTurnAnimated]);
 
   const handleCardClick = useCallback((idx: number) => {
     if (!game.isPlayerTurn || game.isEnemyThinking) return;
@@ -596,7 +646,7 @@ export default function DeckBattle() {
     if (!game.selectedMinionId || attackAnim) return;
     const attackerId = game.selectedMinionId;
     setGame((g) => ({ ...g, selectMode: "none" }));
-    setAttackAnim({ attackerId, targetId: id, phase: "charging", targetIsHero: false });
+    setAttackAnim({ attackerId, targetId: id, phase: "charging", targetIsHero: false, fromEnemy: false });
     setTimeout(() => {
       setAttackAnim((p) => p ? { ...p, phase: "impact" } : null);
       setTimeout(() => {
@@ -613,7 +663,7 @@ export default function DeckBattle() {
     if (hasTaunt) return;
     const attackerId = game.selectedMinionId;
     setGame((g) => ({ ...g, selectMode: "none" }));
-    setAttackAnim({ attackerId, targetId: "hero", phase: "charging", targetIsHero: true });
+    setAttackAnim({ attackerId, targetId: "hero", phase: "charging", targetIsHero: true, fromEnemy: false });
     setTimeout(() => {
       setAttackAnim((p) => p ? { ...p, phase: "impact" } : null);
       setTimeout(() => {
@@ -674,6 +724,7 @@ export default function DeckBattle() {
             armor={enemy.armor}
             isEnemy={true}
             isTargetable={canAttackHero}
+            isHit={!!(attackAnim && !attackAnim.fromEnemy && attackAnim.phase === "impact" && attackAnim.targetIsHero)}
             onClick={canAttackHero ? handleAttackHero : undefined}
           />
 
@@ -726,9 +777,9 @@ export default function DeckBattle() {
             minions={enemy.board}
             isEnemy={true}
             selectedMinionId={game.selectedMinionId}
-            attackingId={null}
-            hitId={attackAnim?.phase === "impact" && !attackAnim.targetIsHero ? attackAnim.targetId : null}
-            onEnemyMinionClick={game.selectMode === "minion-selected" && !attackAnim ? handleEnemyMinionClick : undefined}
+            attackingId={attackAnim?.fromEnemy && attackAnim.phase === "charging" ? attackAnim.attackerId : null}
+            hitId={attackAnim && !attackAnim.fromEnemy && attackAnim.phase === "impact" && !attackAnim.targetIsHero ? attackAnim.targetId : null}
+            onEnemyMinionClick={game.selectMode === "minion-selected" && !attackAnim && !game.isEnemyThinking ? handleEnemyMinionClick : undefined}
           />
         </motion.div>
       </div>
@@ -833,10 +884,10 @@ export default function DeckBattle() {
             minions={player.board}
             isEnemy={false}
             selectedMinionId={game.selectedMinionId}
-            attackingId={attackAnim?.attackerId ?? null}
-            hitId={null}
+            attackingId={attackAnim && !attackAnim.fromEnemy ? attackAnim.attackerId : null}
+            hitId={attackAnim?.fromEnemy && attackAnim.phase === "impact" && !attackAnim.targetIsHero ? attackAnim.targetId : null}
             onPlayerMinionClick={
-              game.selectMode !== "minion-selected" && game.isPlayerTurn && !attackAnim
+              game.selectMode !== "minion-selected" && game.isPlayerTurn && !attackAnim && !game.isEnemyThinking
                 ? handlePlayerMinionClick
                 : undefined
             }
@@ -852,6 +903,7 @@ export default function DeckBattle() {
             maxHP={player.maxHP}
             armor={player.armor}
             isEnemy={false}
+            isHit={!!(attackAnim?.fromEnemy && attackAnim.phase === "impact" && attackAnim.targetIsHero)}
           />
 
           {/* Status message */}
