@@ -25,6 +25,8 @@ export interface BoardMinion {
   canAttack: boolean;
   hasAttacked: boolean;
   hasTaunt: boolean;
+  hasRush: boolean;
+  hasLifesteal: boolean;
   isDivineShield: boolean;
   poisoned: boolean;
   poisonTurns: number;
@@ -121,7 +123,9 @@ function createMinion(card: CardData): BoardMinion {
     manaCost: stats.manaCost,
     canAttack: false,
     hasAttacked: false,
-    hasTaunt: card.tier === "legendary",
+    hasTaunt: card.tier === "rare",
+    hasRush: card.tier === "uncommon",
+    hasLifesteal: card.tier === "legendary",
     isDivineShield: card.tier === "legendary" && card.characterId === 4,
     poisoned: false,
     poisonTurns: 0,
@@ -234,21 +238,23 @@ export function playCard(state: GameState, cardIdx: number): GameState {
 
   const newHand = state.player.hand.filter((_, i) => i !== cardIdx);
   const minion = createMinion(card);
+  const readyMinion = minion.hasRush ? { ...minion, canAttack: true } : minion;
   const player: HeroState = {
     ...state.player,
     hand: newHand,
     mana: state.player.mana - cost,
-    board: [...state.player.board, minion],
+    board: [...state.player.board, readyMinion],
   };
 
   const tierLabel = card.tier.toUpperCase();
+  const kwTag = readyMinion.hasRush ? " ⚡Rush" : readyMinion.hasLifesteal ? " ♥Lifesteal" : readyMinion.hasTaunt ? " 🛡Taunt" : "";
   return {
     ...state,
     player,
     selectedCardIdx: null,
     selectedMinionId: null,
     selectMode: "none",
-    logs: [...state.logs, entry(`You played [${tierLabel}] ${card.name} (${minion.atk}/${minion.currentHP})!`, "player")],
+    logs: [...state.logs, entry(`You played [${tierLabel}] ${readyMinion.card.name}${kwTag} (${readyMinion.atk}/${readyMinion.currentHP})!`, "player")],
   };
 }
 
@@ -292,6 +298,13 @@ export function attackEnemyMinion(state: GameState, targetInstanceId: string): G
     newLogs.push(entry(`${defender.card.name} counter-attacked for ${defender.atk} dmg.`, "enemy"));
   }
 
+  // Lifesteal: heal player for actual damage dealt (skip if divine shield blocked)
+  const didHitDefender = !defender.isDivineShield;
+  const lifestealHeal = attacker.hasLifesteal && didHitDefender ? attacker.atk : 0;
+  if (lifestealHeal > 0) {
+    newLogs.push(entry(`♥ ${attacker.card.name} Lifesteal restores ${lifestealHeal} HP!`, "player"));
+  }
+
   // Remove dead minions
   const playerBoard = state.player.board.map((m) =>
     m.instanceId === attacker.instanceId ? updatedAttacker : m
@@ -308,7 +321,7 @@ export function attackEnemyMinion(state: GameState, targetInstanceId: string): G
 
   return {
     ...state,
-    player: { ...state.player, board: playerBoard },
+    player: { ...state.player, hp: Math.min(state.player.maxHP, state.player.hp + lifestealHeal), board: playerBoard },
     enemy: { ...state.enemy, board: enemyBoard },
     selectedMinionId: null,
     selectMode: "none",
@@ -327,18 +340,20 @@ export function attackEnemyHero(state: GameState): GameState {
   const dmg = Math.max(0, attacker.atk - state.enemy.armor);
   const newArmor = Math.max(0, state.enemy.armor - attacker.atk);
   const newHP = state.enemy.hp - Math.max(0, attacker.atk - state.enemy.armor);
+  const lifestealHeal = attacker.hasLifesteal ? dmg : 0;
   const updatedAttacker = { ...attacker, hasAttacked: true, canAttack: false };
   const playerBoard = state.player.board.map((m) =>
     m.instanceId === attacker.instanceId ? updatedAttacker : m
   );
+  const heroLog = `Your ${attacker.card.name} attacks enemy hero for ${attacker.atk} dmg!${lifestealHeal > 0 ? ` ♥ Lifesteal +${lifestealHeal} HP` : ""}`;
 
   const newState: GameState = {
     ...state,
-    player: { ...state.player, board: playerBoard },
+    player: { ...state.player, hp: Math.min(state.player.maxHP, state.player.hp + lifestealHeal), board: playerBoard },
     enemy: { ...state.enemy, hp: newHP, armor: newArmor },
     selectedMinionId: null,
     selectMode: "none",
-    logs: [...state.logs, entry(`Your ${attacker.card.name} attacks enemy hero for ${attacker.atk} damage!`, "player")],
+    logs: [...state.logs, entry(heroLog, "player")],
   };
 
   if (newHP <= 0) {
@@ -382,13 +397,15 @@ export function runEnemyTurn(state: GameState): GameState {
     const cost = MANA_COST[card.tier];
     if (enemy.mana < cost || enemy.board.length >= MAX_BOARD_SIZE) break;
     const minion = createMinion(card);
+    const readyMinion = minion.hasRush ? { ...minion, canAttack: true } : minion;
     enemy = {
       ...enemy,
       mana: enemy.mana - cost,
       hand: enemy.hand.filter((c) => c !== card),
-      board: [...enemy.board, minion],
+      board: [...enemy.board, readyMinion],
     };
-    logs.push(entry(`Enemy played ${card.name} (${minion.atk}/${minion.currentHP})!`, "enemy"));
+    const kwTag = readyMinion.hasRush ? " ⚡Rush" : readyMinion.hasLifesteal ? " ♥Lifesteal" : readyMinion.hasTaunt ? " 🛡Taunt" : "";
+    logs.push(entry(`Enemy played ${readyMinion.card.name}${kwTag} (${readyMinion.atk}/${readyMinion.currentHP})!`, "enemy"));
   }
 
   // Attack with all minions
@@ -406,6 +423,10 @@ export function runEnemyTurn(state: GameState): GameState {
         logs.push(entry(`Your ${target.card.name} divine shield blocked!`, "system"));
       } else {
         logs.push(entry(`Enemy ${minion.card.name} attacks your ${target.card.name} for ${minion.atk} dmg.`, "enemy"));
+        if (minion.hasLifesteal) {
+          enemy = { ...enemy, hp: Math.min(enemy.maxHP, enemy.hp + minion.atk) };
+          logs.push(entry(`♥ Enemy ${minion.card.name} Lifesteal restores ${minion.atk} HP!`, "enemy"));
+        }
       }
       if (target.atk > 0)
         logs.push(entry(`Your ${target.card.name} counter-attacks for ${target.atk} dmg.`, "player"));
@@ -427,6 +448,10 @@ export function runEnemyTurn(state: GameState): GameState {
       const updatedMinion = { ...minion, hasAttacked: true };
       enemy = { ...enemy, board: enemy.board.map((m) => m.instanceId === minion.instanceId ? updatedMinion : m) };
       logs.push(entry(`Enemy ${minion.card.name} attacks your hero for ${minion.atk} damage!`, "enemy"));
+      if (minion.hasLifesteal) {
+        enemy = { ...enemy, hp: Math.min(enemy.maxHP, enemy.hp + dmg) };
+        logs.push(entry(`♥ Enemy ${minion.card.name} Lifesteal restores ${dmg} HP!`, "enemy"));
+      }
 
       if (player.hp <= 0) {
         return { ...state, player, enemy, logs, phase: "game-over", winner: "enemy", isEnemyThinking: false, isPlayerTurn: false };

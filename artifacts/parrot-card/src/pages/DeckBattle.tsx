@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { Link } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
-import { ArrowLeft, Swords, RotateCcw, Trophy, Skull, ChevronRight, Zap } from "lucide-react";
+import { ArrowLeft, Swords, RotateCcw, Trophy, Skull, ChevronRight, Zap, ScrollText, X, ChevronUp } from "lucide-react";
 import {
   GameState,
   BoardMinion,
@@ -153,24 +153,46 @@ function EnemyHand({ count }: { count: number }) {
   );
 }
 
+const KEYWORD_LABEL: Record<string, { label: string; color: string }> = {
+  Rush: { label: "⚡RUSH", color: "text-yellow-300" },
+  Taunt: { label: "🛡TAUNT", color: "text-amber-400" },
+  Lifesteal: { label: "♥LIFESTEAL", color: "text-pink-400" },
+  Divine: { label: "✦DIVINE", color: "text-blue-300" },
+};
+
 // ─── Board Minion Token ───────────────────────────────────────────────────────
 function MinionToken({
-  minion, isEnemy, isSelected, isTargetable, onClick,
+  minion, isEnemy, isSelected, isTargetable, isAttacking, isHit, onClick,
 }: {
   minion: BoardMinion; isEnemy: boolean;
-  isSelected?: boolean; isTargetable?: boolean; onClick?: () => void;
+  isSelected?: boolean; isTargetable?: boolean;
+  isAttacking?: boolean; isHit?: boolean;
+  onClick?: () => void;
 }) {
   const toSrc = useBasePath();
-  const asleep = !minion.canAttack && !isEnemy;
+  const asleep = !minion.canAttack && !isEnemy && !minion.hasRush;
+
+  const keywords: string[] = [];
+  if (minion.hasRush) keywords.push("Rush");
+  if (minion.hasTaunt) keywords.push("Taunt");
+  if (minion.hasLifesteal) keywords.push("Lifesteal");
+  if (minion.isDivineShield) keywords.push("Divine");
 
   return (
     <motion.div
-      onClick={onClick}
+      onClick={isAttacking || isHit ? undefined : onClick}
       initial={{ scale: 0, opacity: 0, y: isEnemy ? -20 : 20 }}
-      animate={{ scale: 1, opacity: 1, y: 0 }}
+      animate={
+        isAttacking
+          ? { scale: 1.18, filter: "brightness(1.6) drop-shadow(0 0 10px #facc15)", y: isEnemy ? 12 : -12, opacity: 1 }
+          : isHit
+          ? { scale: [1, 0.88, 1.05, 0.95, 1], x: [-6, 6, -4, 4, 0], opacity: 1, filter: "brightness(2) sepia(1) hue-rotate(-20deg)" }
+          : { scale: 1, opacity: 1, y: 0, filter: "none" }
+      }
       exit={{ scale: 0, opacity: 0, transition: { duration: 0.2 } }}
-      whileHover={onClick ? { scale: 1.12, y: isEnemy ? 4 : -6 } : {}}
-      whileTap={onClick ? { scale: 0.92 } : {}}
+      whileHover={!isAttacking && !isHit && onClick ? { scale: 1.12, y: isEnemy ? 4 : -6 } : {}}
+      whileTap={!isAttacking && !isHit && onClick ? { scale: 0.92 } : {}}
+      transition={{ type: "spring", stiffness: 320, damping: 20 }}
       className={[
         "relative w-20 h-24 rounded-xl border-2 flex flex-col overflow-hidden transition-shadow duration-150 flex-shrink-0",
         TIER_BORDER_GLOW[minion.card.tier],
@@ -178,12 +200,12 @@ function MinionToken({
         isSelected ? "ring-2 ring-cyan-400 ring-offset-1 ring-offset-zinc-950 scale-105" : "",
         isTargetable ? "ring-2 ring-pink-500 ring-offset-1 ring-offset-zinc-950 cursor-pointer shadow-[0_0_20px_rgba(236,72,153,0.8)]" : "",
         asleep ? "opacity-55" : "",
-        onClick ? "cursor-pointer" : "cursor-default",
+        onClick && !isAttacking && !isHit ? "cursor-pointer" : "cursor-default",
       ].join(" ")}
     >
       {/* Taunt border glow */}
       {minion.hasTaunt && (
-        <div className="absolute inset-0 rounded-xl border-[3px] border-yellow-300/70 pointer-events-none" />
+        <div className="absolute inset-0 rounded-xl border-[3px] border-amber-400/70 pointer-events-none" />
       )}
       {/* Divine shield shimmer */}
       {minion.isDivineShield && (
@@ -193,6 +215,10 @@ function MinionToken({
           transition={{ repeat: Infinity, duration: 1.5 }}
         />
       )}
+      {/* Lifesteal glow */}
+      {minion.hasLifesteal && (
+        <div className="absolute inset-0 rounded-xl border border-pink-500/30 pointer-events-none" />
+      )}
 
       {/* Card image */}
       <div className="flex-1 flex items-center justify-center pt-1">
@@ -200,17 +226,20 @@ function MinionToken({
       </div>
 
       {/* ATK | Name | HP */}
-      <div className="flex justify-between items-center px-1.5 pb-1.5 bg-black/50">
+      <div className="flex justify-between items-center px-1.5 pb-1 bg-black/50">
         {/* ATK */}
         <div className="w-6 h-6 rounded-full bg-red-700 border border-red-400 flex items-center justify-center">
           <span className="text-[10px] font-black text-white">{minion.atk}</span>
         </div>
 
-        {/* Name + badges */}
-        <div className="flex flex-col items-center flex-1 mx-1">
-          <span className="text-[7px] text-white/80 font-bold font-game truncate max-w-[42px]">{minion.card.name}</span>
-          {minion.hasTaunt && <span className="text-[6px] text-yellow-400 font-black tracking-wider">TAUNT</span>}
-          {minion.isDivineShield && <span className="text-[6px] text-blue-300 font-black">✦DIVINE</span>}
+        {/* Name + keyword badges */}
+        <div className="flex flex-col items-center flex-1 mx-0.5">
+          <span className="text-[7px] text-white/80 font-bold font-game truncate max-w-[44px]">{minion.card.name}</span>
+          {keywords.map((kw) => (
+            <span key={kw} className={`text-[5.5px] font-black tracking-tight leading-none ${KEYWORD_LABEL[kw].color}`}>
+              {KEYWORD_LABEL[kw].label}
+            </span>
+          ))}
         </div>
 
         {/* HP */}
@@ -229,12 +258,17 @@ function MinionToken({
       )}
 
       {/* Target crosshair */}
-      {isTargetable && (
+      {isTargetable && !isHit && (
         <motion.div
           className="absolute inset-0 bg-pink-600/20 rounded-xl pointer-events-none"
           animate={{ opacity: [0.2, 0.4, 0.2] }}
           transition={{ repeat: Infinity, duration: 0.7 }}
         />
+      )}
+
+      {/* Hit flash */}
+      {isHit && (
+        <div className="absolute inset-0 rounded-xl bg-red-500/40 pointer-events-none" />
       )}
     </motion.div>
   );
@@ -242,10 +276,12 @@ function MinionToken({
 
 // ─── Board Row (with empty slot hints) ───────────────────────────────────────
 function BoardRow({
-  minions, isEnemy, selectedMinionId, onEnemyMinionClick, onPlayerMinionClick,
+  minions, isEnemy, selectedMinionId, attackingId, hitId, onEnemyMinionClick, onPlayerMinionClick,
 }: {
   minions: BoardMinion[]; isEnemy: boolean;
   selectedMinionId?: string | null;
+  attackingId?: string | null;
+  hitId?: string | null;
   onEnemyMinionClick?: (id: string) => void;
   onPlayerMinionClick?: (id: string) => void;
 }) {
@@ -260,17 +296,23 @@ function BoardRow({
       )}
       <AnimatePresence>
         {minions.map((m) => {
-          const isEnemyTarget = isEnemy && !!selectedMinionId;
+          const isEnemyTarget = isEnemy && !!selectedMinionId && !attackingId;
           const isPlayerSelected = !isEnemy && selectedMinionId === m.instanceId;
+          const isAtk = m.instanceId === attackingId;
+          const isBeingHit = m.instanceId === hitId;
           return (
             <MinionToken
               key={m.instanceId}
               minion={m}
               isEnemy={isEnemy}
               isSelected={isPlayerSelected}
-              isTargetable={isEnemyTarget}
+              isTargetable={isEnemyTarget && !isBeingHit}
+              isAttacking={isAtk}
+              isHit={isBeingHit}
               onClick={
-                isEnemy && onEnemyMinionClick
+                isAtk || isBeingHit
+                  ? undefined
+                  : isEnemy && onEnemyMinionClick
                   ? () => onEnemyMinionClick(m.instanceId)
                   : !isEnemy && onPlayerMinionClick
                   ? () => onPlayerMinionClick(m.instanceId)
@@ -339,10 +381,13 @@ function HandCard({
           <img src={imgSrc} alt={card.name} className="h-full object-contain" />
         </div>
 
-        {/* Name + tier */}
+        {/* Name + tier + keyword */}
         <div className="px-1.5 pt-1 pb-0.5 bg-black/30">
           <p className="text-[9px] font-black text-white font-game tracking-wide truncate text-center leading-tight">{card.name}</p>
           <p className="text-[7px] text-zinc-400 text-center capitalize leading-tight">{card.tier}</p>
+          {card.tier === "uncommon" && <p className="text-[6px] text-yellow-300 font-black text-center tracking-tight leading-none">⚡RUSH</p>}
+          {card.tier === "rare" && <p className="text-[6px] text-amber-400 font-black text-center tracking-tight leading-none">🛡TAUNT</p>}
+          {card.tier === "legendary" && <p className="text-[6px] text-pink-400 font-black text-center tracking-tight leading-none">♥LIFESTEAL</p>}
         </div>
 
         {/* ATK / HP row */}
@@ -495,6 +540,13 @@ export default function DeckBattle() {
     return createGame();
   });
   const [shake, setShake] = useState<"player" | "enemy" | null>(null);
+  const [attackAnim, setAttackAnim] = useState<{
+    attackerId: string;
+    targetId: string;
+    phase: "charging" | "impact";
+    targetIsHero: boolean;
+  } | null>(null);
+  const [logOpen, setLogOpen] = useState(false);
 
   // Trigger shake
   const doShake = useCallback((side: "player" | "enemy") => {
@@ -541,18 +593,36 @@ export default function DeckBattle() {
   }, [game.isPlayerTurn, game.isEnemyThinking]);
 
   const handleEnemyMinionClick = useCallback((id: string) => {
-    if (!game.selectedMinionId) return;
-    doShake("enemy");
-    setGame((g) => attackEnemyMinion(g, id));
-  }, [game.selectedMinionId, doShake]);
+    if (!game.selectedMinionId || attackAnim) return;
+    const attackerId = game.selectedMinionId;
+    setGame((g) => ({ ...g, selectMode: "none" }));
+    setAttackAnim({ attackerId, targetId: id, phase: "charging", targetIsHero: false });
+    setTimeout(() => {
+      setAttackAnim((p) => p ? { ...p, phase: "impact" } : null);
+      setTimeout(() => {
+        doShake("enemy");
+        setGame((g) => attackEnemyMinion(g, id));
+        setAttackAnim(null);
+      }, 420);
+    }, 380);
+  }, [game.selectedMinionId, attackAnim, doShake]);
 
   const handleAttackHero = useCallback(() => {
-    if (!game.isPlayerTurn || !game.selectedMinionId) return;
+    if (!game.isPlayerTurn || !game.selectedMinionId || attackAnim) return;
     const hasTaunt = game.enemy.board.some((m) => m.hasTaunt);
     if (hasTaunt) return;
-    doShake("enemy");
-    setGame((g) => attackEnemyHero(g));
-  }, [game, doShake]);
+    const attackerId = game.selectedMinionId;
+    setGame((g) => ({ ...g, selectMode: "none" }));
+    setAttackAnim({ attackerId, targetId: "hero", phase: "charging", targetIsHero: true });
+    setTimeout(() => {
+      setAttackAnim((p) => p ? { ...p, phase: "impact" } : null);
+      setTimeout(() => {
+        doShake("enemy");
+        setGame((g) => attackEnemyHero(g));
+        setAttackAnim(null);
+      }, 420);
+    }, 380);
+  }, [game, attackAnim, doShake]);
 
   const cancelSelection = useCallback(() => {
     setGame((g) => ({ ...g, selectedCardIdx: null, selectedMinionId: null, selectMode: "none" }));
@@ -656,7 +726,9 @@ export default function DeckBattle() {
             minions={enemy.board}
             isEnemy={true}
             selectedMinionId={game.selectedMinionId}
-            onEnemyMinionClick={game.selectMode === "minion-selected" ? handleEnemyMinionClick : undefined}
+            attackingId={null}
+            hitId={attackAnim?.phase === "impact" && !attackAnim.targetIsHero ? attackAnim.targetId : null}
+            onEnemyMinionClick={game.selectMode === "minion-selected" && !attackAnim ? handleEnemyMinionClick : undefined}
           />
         </motion.div>
       </div>
@@ -677,49 +749,64 @@ export default function DeckBattle() {
         </div>
 
         <div
-          className="flex items-stretch gap-3 px-8 py-1.5 border-y w-full"
+          className="flex items-center justify-center gap-6 px-8 py-2 border-y w-full"
           style={{
             borderColor: "rgba(168,85,247,0.3)",
             background: "linear-gradient(90deg, rgba(50,10,80,0.8) 0%, rgba(15,10,30,0.92) 40%, rgba(15,10,30,0.92) 60%, rgba(50,10,80,0.8) 100%)",
           }}
         >
-          {/* Bolt icon */}
-          <div className="flex items-center flex-shrink-0">
-            <Zap size={14} className="text-pink-500" />
-          </div>
+          {/* Clash icon — appears during attack animation */}
+          <AnimatePresence>
+            {attackAnim && (
+              <motion.div
+                key="clash"
+                initial={{ scale: 0, rotate: -20, opacity: 0 }}
+                animate={{ scale: [0, 1.4, 1.1], rotate: [-20, 20, 0], opacity: 1 }}
+                exit={{ scale: 0, opacity: 0 }}
+                transition={{ duration: 0.35, ease: "backOut" }}
+                className="flex-shrink-0"
+              >
+                <Swords size={22} className={attackAnim.phase === "impact" ? "text-rose-400 drop-shadow-[0_0_8px_rgba(239,68,68,0.9)]" : "text-yellow-300 drop-shadow-[0_0_8px_rgba(250,204,21,0.9)]"} />
+              </motion.div>
+            )}
+          </AnimatePresence>
 
-          {/* Battle log */}
-          <div className="flex-1 overflow-hidden max-h-20">
-            <BattleLog logs={game.logs} />
-          </div>
+          {/* Turn counter */}
+          <span className="text-[9px] text-zinc-600 font-game tracking-widest flex-shrink-0">TURN {game.turn}</span>
 
-          {/* Turn info + button */}
-          <div className="flex flex-col items-center justify-center gap-1 flex-shrink-0">
-            <span className="text-[9px] text-zinc-600 font-game tracking-widest">TURN {game.turn}</span>
-            <motion.button
-              onClick={handleEndTurn}
-              disabled={!canEndTurn}
-              whileHover={canEndTurn ? { scale: 1.05 } : {}}
-              whileTap={canEndTurn ? { scale: 0.95 } : {}}
-              className={[
-                "flex items-center gap-1.5 font-game tracking-widest text-sm py-2 px-5 rounded-xl border transition-all duration-200",
-                canEndTurn
-                  ? "bg-emerald-700 hover:bg-emerald-600 border-emerald-400 text-white shadow-[0_0_16px_rgba(52,211,153,0.5)]"
-                  : "bg-zinc-800/60 border-zinc-600 text-zinc-500 cursor-not-allowed",
-              ].join(" ")}
-            >
-              {game.isEnemyThinking ? (
-                <>
-                  <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 0.8, ease: "linear" }}>
-                    <Swords size={13} />
-                  </motion.div>
-                  THINKING
-                </>
-              ) : (
-                <>END TURN <ChevronRight size={13} /></>
-              )}
-            </motion.button>
-          </div>
+          {/* END TURN button */}
+          <motion.button
+            onClick={handleEndTurn}
+            disabled={!canEndTurn || !!attackAnim}
+            whileHover={canEndTurn && !attackAnim ? { scale: 1.05 } : {}}
+            whileTap={canEndTurn && !attackAnim ? { scale: 0.95 } : {}}
+            className={[
+              "flex items-center gap-1.5 font-game tracking-widest text-sm py-2 px-5 rounded-xl border transition-all duration-200",
+              canEndTurn && !attackAnim
+                ? "bg-emerald-700 hover:bg-emerald-600 border-emerald-400 text-white shadow-[0_0_16px_rgba(52,211,153,0.5)]"
+                : "bg-zinc-800/60 border-zinc-600 text-zinc-500 cursor-not-allowed",
+            ].join(" ")}
+          >
+            {game.isEnemyThinking ? (
+              <>
+                <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 0.8, ease: "linear" }}>
+                  <Swords size={13} />
+                </motion.div>
+                THINKING
+              </>
+            ) : (
+              <>END TURN <ChevronRight size={13} /></>
+            )}
+          </motion.button>
+
+          {/* Log toggle button */}
+          <button
+            onClick={() => setLogOpen((o) => !o)}
+            className="flex-shrink-0 flex items-center gap-1 text-[10px] font-game tracking-wider text-zinc-500 hover:text-pink-400 transition-colors"
+          >
+            <ScrollText size={13} />
+            LOG
+          </button>
         </div>
       </div>
 
@@ -746,8 +833,10 @@ export default function DeckBattle() {
             minions={player.board}
             isEnemy={false}
             selectedMinionId={game.selectedMinionId}
+            attackingId={attackAnim?.attackerId ?? null}
+            hitId={null}
             onPlayerMinionClick={
-              game.selectMode !== "minion-selected" && game.isPlayerTurn
+              game.selectMode !== "minion-selected" && game.isPlayerTurn && !attackAnim
                 ? handlePlayerMinionClick
                 : undefined
             }
@@ -834,7 +923,7 @@ export default function DeckBattle() {
           )}
           {player.hand.map((card, i) => {
             const cost = MANA_COST[card.tier];
-            const canPlay = game.isPlayerTurn && cost <= player.mana && player.board.length < MAX_BOARD_SIZE;
+            const canPlay = game.isPlayerTurn && cost <= player.mana && player.board.length < MAX_BOARD_SIZE && !attackAnim;
             return (
               <HandCard
                 key={`${card.id}-${i}`}
@@ -848,6 +937,73 @@ export default function DeckBattle() {
             );
           })}
         </AnimatePresence>
+      </div>
+
+      {/* ══ COLLAPSIBLE BATTLE LOG PANEL (bottom-right) ══════════════════════════ */}
+      <div className="fixed bottom-4 right-4 z-50 flex flex-col items-end gap-0">
+        {/* Expanded log panel */}
+        <AnimatePresence>
+          {logOpen && (
+            <motion.div
+              key="log-panel"
+              initial={{ opacity: 0, y: 20, scale: 0.95 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 16, scale: 0.95 }}
+              transition={{ type: "spring", stiffness: 320, damping: 28 }}
+              className="mb-2 w-72 max-h-60 flex flex-col rounded-2xl border overflow-hidden shadow-2xl"
+              style={{
+                borderColor: "rgba(168,85,247,0.4)",
+                background: "linear-gradient(135deg, rgba(30,10,60,0.97) 0%, rgba(10,10,25,0.97) 100%)",
+                backdropFilter: "blur(12px)",
+              }}
+            >
+              {/* Header */}
+              <div className="flex items-center justify-between px-3 py-2 border-b" style={{ borderColor: "rgba(168,85,247,0.25)" }}>
+                <div className="flex items-center gap-1.5">
+                  <Zap size={11} className="text-pink-500" />
+                  <span className="text-[10px] font-game tracking-widest text-zinc-400 uppercase">Battle Log</span>
+                </div>
+                <button onClick={() => setLogOpen(false)} className="text-zinc-600 hover:text-zinc-300 transition-colors">
+                  <X size={12} />
+                </button>
+              </div>
+              {/* Scrollable log */}
+              <div className="flex-1 overflow-y-auto px-3 py-2">
+                <BattleLog logs={game.logs} />
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Tab button */}
+        <motion.button
+          onClick={() => setLogOpen((o) => !o)}
+          whileHover={{ scale: 1.06 }}
+          whileTap={{ scale: 0.94 }}
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-[10px] font-game tracking-widest transition-all duration-200 shadow-lg"
+          style={{
+            borderColor: logOpen ? "rgba(168,85,247,0.6)" : "rgba(168,85,247,0.3)",
+            background: logOpen
+              ? "linear-gradient(135deg, rgba(88,28,135,0.9), rgba(30,10,60,0.95))"
+              : "rgba(15,10,30,0.85)",
+            color: logOpen ? "#e879f9" : "#71717a",
+          }}
+        >
+          <ScrollText size={11} />
+          LOG
+          <motion.div animate={{ rotate: logOpen ? 180 : 0 }} transition={{ duration: 0.2 }}>
+            <ChevronUp size={10} />
+          </motion.div>
+          {/* Unread dot — pulses when log grows */}
+          {!logOpen && (
+            <motion.div
+              key={game.logs.length}
+              initial={{ scale: 1.6, opacity: 1 }}
+              animate={{ scale: 1, opacity: 1 }}
+              className="w-1.5 h-1.5 rounded-full bg-pink-500"
+            />
+          )}
+        </motion.button>
       </div>
     </div>
   );
