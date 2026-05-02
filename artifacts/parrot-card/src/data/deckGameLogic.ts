@@ -503,6 +503,7 @@ export interface EnemyTurnStep {
   attackerId?: string;
   targetId?: string;
   targetIsHero?: boolean;
+  playedCard?: CardData;
 }
 
 export function buildEnemyTurnSteps(state: GameState): EnemyTurnStep[] {
@@ -545,7 +546,7 @@ export function buildEnemyTurnSteps(state: GameState): EnemyTurnStep[] {
     enemy = { ...enemy, mana: enemy.mana - cost, hand: enemy.hand.filter((c) => c !== card), board: [...enemy.board, readyMinion] };
     const kwTag = readyMinion.hasRush ? " ⚡Rush" : readyMinion.hasLifesteal ? " ♥Lifesteal" : readyMinion.hasTaunt ? " 🛡Taunt" : "";
     logs = [...logs, entry(`Enemy played ${readyMinion.card.name}${kwTag} (${readyMinion.atk}/${readyMinion.currentHP})!`, "enemy")];
-    steps.push({ state: base(), action: "play" });
+    steps.push({ state: base(), action: "play", playedCard: readyMinion.card });
   }
 
   // 3. Attack with each enemy minion, one at a time

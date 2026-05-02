@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { Link } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
-import { ArrowLeft, Swords, RotateCcw, Trophy, Skull, ChevronRight, Zap, ScrollText, X, ChevronUp } from "lucide-react";
+import { ArrowLeft, Swords, RotateCcw, Trophy, Skull, ChevronRight, Zap, ScrollText, X, ChevronUp, Coins } from "lucide-react";
 import {
   GameState,
   BoardMinion,
@@ -191,6 +191,11 @@ function MinionToken({
   if (minion.hasLifesteal) keywords.push("Lifesteal");
   if (minion.isDivineShield) keywords.push("Divine");
 
+  // Deterministic float timing so each minion bobs at a slightly different rate
+  const seed = minion.instanceId.charCodeAt(minion.instanceId.length - 1) % 7;
+  const floatDuration = 2.1 + seed * 0.13;
+  const floatDelay = (minion.instanceId.charCodeAt(0) % 5) * 0.28;
+
   return (
     <motion.div
       onClick={isAttacking || isHit ? undefined : onClick}
@@ -200,88 +205,89 @@ function MinionToken({
           ? { scale: 1.18, filter: "brightness(1.6) drop-shadow(0 0 10px #facc15)", y: isEnemy ? 12 : -12, opacity: 1 }
           : isHit
           ? { scale: [1, 0.88, 1.05, 0.95, 1], x: [-6, 6, -4, 4, 0], opacity: 1, filter: "brightness(2) sepia(1) hue-rotate(-20deg)" }
-          : { scale: 1, opacity: 1, y: 0, filter: "none" }
+          : { scale: 1, opacity: 1, filter: "none" }
       }
       exit={{ scale: 0, opacity: 0, transition: { duration: 0.2 } }}
       whileHover={!isAttacking && !isHit && onClick ? { scale: 1.12, y: isEnemy ? 4 : -6 } : {}}
       whileTap={!isAttacking && !isHit && onClick ? { scale: 0.92 } : {}}
       transition={{ type: "spring", stiffness: 320, damping: 20 }}
       className={[
-        "relative w-20 h-24 rounded-xl border-2 flex flex-col overflow-hidden transition-shadow duration-150 flex-shrink-0",
+        "relative w-20 h-24 rounded-xl border-2 flex flex-col overflow-visible transition-shadow duration-150 flex-shrink-0",
         TIER_BORDER_GLOW[minion.card.tier],
-        `bg-gradient-to-b ${TIER_GRADIENT[minion.card.tier]}`,
         isSelected ? "ring-2 ring-cyan-400 ring-offset-1 ring-offset-zinc-950 scale-105" : "",
         isTargetable ? "ring-2 ring-pink-500 ring-offset-1 ring-offset-zinc-950 cursor-pointer shadow-[0_0_20px_rgba(236,72,153,0.8)]" : "",
         asleep ? "opacity-55" : "",
         onClick && !isAttacking && !isHit ? "cursor-pointer" : "cursor-default",
       ].join(" ")}
     >
-      {/* Taunt border glow */}
-      {minion.hasTaunt && (
-        <div className="absolute inset-0 rounded-xl border-[3px] border-amber-400/70 pointer-events-none" />
-      )}
-      {/* Divine shield shimmer */}
-      {minion.isDivineShield && (
-        <motion.div
-          className="absolute inset-0 rounded-xl pointer-events-none bg-blue-300/15"
-          animate={{ opacity: [0.15, 0.4, 0.15] }}
-          transition={{ repeat: Infinity, duration: 1.5 }}
-        />
-      )}
-      {/* Lifesteal glow */}
-      {minion.hasLifesteal && (
-        <div className="absolute inset-0 rounded-xl border border-pink-500/30 pointer-events-none" />
-      )}
+      {/* ── Floating idle wrapper ── */}
+      <motion.div
+        className={`absolute inset-0 rounded-xl overflow-hidden bg-gradient-to-b ${TIER_GRADIENT[minion.card.tier]} flex flex-col`}
+        animate={!isAttacking && !isHit ? { y: [0, -4, 0] } : { y: 0 }}
+        transition={{ duration: floatDuration, repeat: Infinity, ease: "easeInOut", delay: floatDelay, repeatType: "mirror" }}
+      >
+        {/* Taunt border glow */}
+        {minion.hasTaunt && (
+          <div className="absolute inset-0 rounded-xl border-[3px] border-amber-400/70 pointer-events-none" />
+        )}
+        {/* Divine shield shimmer */}
+        {minion.isDivineShield && (
+          <motion.div
+            className="absolute inset-0 rounded-xl pointer-events-none bg-blue-300/15"
+            animate={{ opacity: [0.15, 0.4, 0.15] }}
+            transition={{ repeat: Infinity, duration: 1.5 }}
+          />
+        )}
+        {/* Lifesteal glow */}
+        {minion.hasLifesteal && (
+          <div className="absolute inset-0 rounded-xl border border-pink-500/30 pointer-events-none" />
+        )}
 
-      {/* Card image */}
-      <div className="flex-1 flex items-center justify-center pt-1">
-        <img src={toSrc(minion.card.image)} alt={minion.card.name} className="h-14 object-contain" />
-      </div>
-
-      {/* ATK | Name | HP */}
-      <div className="flex justify-between items-center px-1.5 pb-1 bg-black/50">
-        {/* ATK */}
-        <div className="w-6 h-6 rounded-full bg-red-700 border border-red-400 flex items-center justify-center">
-          <span className="text-[10px] font-black text-white">{minion.atk}</span>
+        {/* Card image */}
+        <div className="flex-1 flex items-center justify-center pt-1">
+          <img src={toSrc(minion.card.image)} alt={minion.card.name} className="h-14 object-contain" />
         </div>
 
-        {/* Name + keyword badges */}
-        <div className="flex flex-col items-center flex-1 mx-0.5">
-          <span className="text-[7px] text-white/80 font-bold font-game truncate max-w-[44px]">{minion.card.name}</span>
-          {keywords.map((kw) => (
-            <span key={kw} className={`text-[5.5px] font-black tracking-tight leading-none ${KEYWORD_LABEL[kw].color}`}>
-              {KEYWORD_LABEL[kw].label}
-            </span>
-          ))}
+        {/* ATK | Name | HP */}
+        <div className="flex justify-between items-center px-1.5 pb-1 bg-black/50">
+          <div className="w-6 h-6 rounded-full bg-red-700 border border-red-400 flex items-center justify-center">
+            <span className="text-[10px] font-black text-white">{minion.atk}</span>
+          </div>
+          <div className="flex flex-col items-center flex-1 mx-0.5">
+            <span className="text-[7px] text-white/80 font-bold font-game truncate max-w-[44px]">{minion.card.name}</span>
+            {keywords.map((kw) => (
+              <span key={kw} className={`text-[5.5px] font-black tracking-tight leading-none ${KEYWORD_LABEL[kw].color}`}>
+                {KEYWORD_LABEL[kw].label}
+              </span>
+            ))}
+          </div>
+          <div className={`w-6 h-6 rounded-full border flex items-center justify-center ${
+            minion.currentHP <= 1 ? "bg-red-700 border-red-400" : "bg-emerald-800 border-emerald-400"
+          }`}>
+            <span className="text-[10px] font-black text-white">{minion.currentHP}</span>
+          </div>
         </div>
 
-        {/* HP */}
-        <div className={`w-6 h-6 rounded-full border flex items-center justify-center ${
-          minion.currentHP <= 1 ? "bg-red-700 border-red-400" : "bg-emerald-800 border-emerald-400"
-        }`}>
-          <span className="text-[10px] font-black text-white">{minion.currentHP}</span>
-        </div>
-      </div>
+        {/* Sleep "zzz" badge */}
+        {asleep && (
+          <div className="absolute top-1 right-1 bg-zinc-700/80 rounded-full w-4 h-4 flex items-center justify-center">
+            <span className="text-[8px] text-zinc-300">z</span>
+          </div>
+        )}
 
-      {/* Sleep "zzz" badge */}
-      {asleep && (
-        <div className="absolute top-1 right-1 bg-zinc-700/80 rounded-full w-4 h-4 flex items-center justify-center">
-          <span className="text-[8px] text-zinc-300">z</span>
-        </div>
-      )}
+        {/* Hit flash */}
+        {isHit && (
+          <div className="absolute inset-0 rounded-xl bg-red-500/40 pointer-events-none" />
+        )}
+      </motion.div>
 
-      {/* Target crosshair */}
+      {/* Target crosshair — outside the float wrapper so it doesn't drift */}
       {isTargetable && !isHit && (
         <motion.div
           className="absolute inset-0 bg-pink-600/20 rounded-xl pointer-events-none"
           animate={{ opacity: [0.2, 0.4, 0.2] }}
           transition={{ repeat: Infinity, duration: 0.7 }}
         />
-      )}
-
-      {/* Hit flash */}
-      {isHit && (
-        <div className="absolute inset-0 rounded-xl bg-red-500/40 pointer-events-none" />
       )}
     </motion.div>
   );
@@ -475,13 +481,64 @@ function BattleLog({ logs }: { logs: BattleEntry[] }) {
   );
 }
 
+// ─── Flying Enemy Card Overlay ────────────────────────────────────────────────
+function FlyingEnemyCard({ card }: { card: import("@/data/cards").CardData }) {
+  const base = import.meta.env.BASE_URL;
+  const imgSrc = `${base}characters/${card.image.replace("/characters/", "")}`;
+  return (
+    <motion.div
+      className="fixed z-[200] pointer-events-none"
+      style={{ top: 0, left: "50%", translateX: "-50%" }}
+      initial={{ y: 72, scale: 0.7, opacity: 0, rotate: -6 }}
+      animate={{ y: 220, scale: 1.15, opacity: 1, rotate: 0 }}
+      exit={{ y: 260, scale: 0.85, opacity: 0 }}
+      transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
+    >
+      {/* Glow aura */}
+      <motion.div
+        className="absolute inset-0 rounded-2xl blur-xl"
+        animate={{ opacity: [0.6, 1, 0.6] }}
+        transition={{ repeat: Infinity, duration: 0.6 }}
+        style={{ background: "radial-gradient(ellipse, rgba(168,85,247,0.8) 0%, transparent 70%)" }}
+      />
+      {/* Card */}
+      <div className={[
+        "relative w-24 rounded-xl border-2 overflow-hidden shadow-2xl",
+        TIER_BORDER_GLOW[card.tier],
+        `bg-gradient-to-b ${TIER_GRADIENT[card.tier]}`,
+      ].join(" ")}>
+        <div className="flex items-center justify-center h-16 bg-black/20">
+          <img src={imgSrc} alt={card.name} className="h-full object-contain" />
+        </div>
+        <div className="px-1.5 pt-1 pb-1.5 bg-black/40 text-center">
+          <p className="text-[9px] font-black text-white font-game truncate">{card.name}</p>
+          <p className="text-[7px] text-zinc-400 capitalize">{card.tier}</p>
+        </div>
+      </div>
+      {/* "PLAYED!" label */}
+      <motion.div
+        initial={{ opacity: 0, y: 6 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.25 }}
+        className="absolute -bottom-7 left-1/2 -translate-x-1/2 whitespace-nowrap text-[10px] font-game tracking-widest text-purple-300 drop-shadow-lg"
+      >
+        ENEMY PLAYS!
+      </motion.div>
+    </motion.div>
+  );
+}
+
 // ─── Game Over Screen ─────────────────────────────────────────────────────────
 function GameOverScreen({ game, onReset }: { game: GameState; onReset: () => void }) {
   const won = game.winner === "player";
+  const xp = won ? Math.max(20, 150 - game.turn * 8) : Math.min(30, 5 + game.turn * 2);
+  const squad = won ? Math.max(1, Math.floor(xp / 15)) : 0;
+
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center gap-8 p-8"
-      style={{ background: "radial-gradient(ellipse at center, rgba(120,40,180,0.2) 0%, hsl(260 25% 7%) 70%)" }}
+    <div className="min-h-screen flex flex-col items-center justify-center gap-6 p-8"
+      style={{ background: "radial-gradient(ellipse at center, rgba(120,40,180,0.25) 0%, hsl(260 25% 6%) 70%)" }}
     >
+      {/* Title */}
       <motion.div
         initial={{ scale: 0.6, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
@@ -492,26 +549,103 @@ function GameOverScreen({ game, onReset }: { game: GameState; onReset: () => voi
           animate={{ rotate: [0, -10, 10, -10, 10, 0] }}
           transition={{ delay: 0.4, duration: 0.6 }}
         >
-          {won ? <Trophy className="text-yellow-400 mx-auto mb-4" size={90} /> : <Skull className="text-red-500 mx-auto mb-4" size={90} />}
+          {won ? <Trophy className="text-yellow-400 mx-auto mb-3" size={80} /> : <Skull className="text-red-500 mx-auto mb-3" size={80} />}
         </motion.div>
         <h1
-          className="font-game text-7xl tracking-widest"
+          className="font-game text-6xl tracking-widest"
           style={{
             color: won ? "#facc15" : "#ef4444",
-            textShadow: won
-              ? "0 0 50px rgba(250,204,21,0.8), 6px 6px 0 #713f12"
-              : "0 0 50px rgba(239,68,68,0.7), 6px 6px 0 #7f1d1d",
+            textShadow: won ? "0 0 50px rgba(250,204,21,0.8), 6px 6px 0 #713f12" : "0 0 50px rgba(239,68,68,0.7), 6px 6px 0 #7f1d1d",
           }}
         >
           {won ? "VICTORY!" : "DEFEATED"}
         </h1>
-        <p className="text-zinc-400 mt-3 text-sm">
-          {won ? `Crushed the enemy in ${game.turn} turns!` : `Better luck next time... (turn ${game.turn})`}
+        <p className="text-zinc-400 mt-2 text-sm">
+          {won ? `Crushed the enemy in ${game.turn} turns!` : `Survived ${game.turn} turns — better luck next time!`}
         </p>
       </motion.div>
 
+      {/* ── Rewards card ── */}
+      <motion.div
+        initial={{ opacity: 0, y: 24 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.5, type: "spring", stiffness: 200 }}
+        className="w-full max-w-xs rounded-2xl border overflow-hidden"
+        style={{
+          borderColor: won ? "rgba(250,204,21,0.4)" : "rgba(113,113,122,0.4)",
+          background: won
+            ? "linear-gradient(135deg, rgba(113,63,18,0.6) 0%, rgba(30,10,60,0.9) 100%)"
+            : "linear-gradient(135deg, rgba(30,10,60,0.7) 0%, rgba(10,10,20,0.9) 100%)",
+        }}
+      >
+        <div className="px-4 py-2 border-b" style={{ borderColor: won ? "rgba(250,204,21,0.2)" : "rgba(113,113,122,0.2)" }}>
+          <p className="text-[10px] font-game tracking-widest text-center" style={{ color: won ? "#facc15" : "#a1a1aa" }}>
+            {won ? "⭐  REWARDS EARNED  ⭐" : "PARTICIPATION REWARD"}
+          </p>
+        </div>
+        <div className="flex items-center justify-center gap-6 px-6 py-4">
+          {/* XP */}
+          <motion.div
+            className="flex flex-col items-center gap-1"
+            initial={{ scale: 0 }}
+            animate={{ scale: 1 }}
+            transition={{ delay: 0.7, type: "spring", stiffness: 300 }}
+          >
+            <div className="w-12 h-12 rounded-full flex items-center justify-center border-2"
+              style={{ background: won ? "rgba(250,204,21,0.15)" : "rgba(113,113,122,0.15)", borderColor: won ? "rgba(250,204,21,0.5)" : "rgba(113,113,122,0.4)" }}
+            >
+              <Zap size={22} style={{ color: won ? "#facc15" : "#a1a1aa" }} />
+            </div>
+            <motion.p
+              className="text-2xl font-black font-game"
+              style={{ color: won ? "#facc15" : "#a1a1aa" }}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ delay: 0.9 }}
+            >
+              +{xp}
+            </motion.p>
+            <p className="text-[9px] text-zinc-500 font-game tracking-widest">XP</p>
+          </motion.div>
+
+          {/* Divider */}
+          <div className="w-px h-14 bg-zinc-700/60" />
+
+          {/* $SQUAD */}
+          <motion.div
+            className="flex flex-col items-center gap-1"
+            initial={{ scale: 0 }}
+            animate={{ scale: 1 }}
+            transition={{ delay: 0.85, type: "spring", stiffness: 300 }}
+          >
+            <div className="w-12 h-12 rounded-full flex items-center justify-center border-2"
+              style={{ background: won ? "rgba(236,72,153,0.15)" : "rgba(113,113,122,0.1)", borderColor: won ? "rgba(236,72,153,0.5)" : "rgba(113,113,122,0.3)" }}
+            >
+              <Coins size={22} style={{ color: won ? "#ec4899" : "#52525b" }} />
+            </div>
+            <motion.p
+              className="text-2xl font-black font-game"
+              style={{ color: won ? "#ec4899" : "#52525b" }}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ delay: 1.0 }}
+            >
+              {won ? `+${squad}` : "—"}
+            </motion.p>
+            <p className="text-[9px] text-zinc-500 font-game tracking-widest">$SQUAD</p>
+          </motion.div>
+        </div>
+        {won && (
+          <div className="px-4 pb-3 text-center">
+            <p className="text-[9px] text-zinc-600 font-game tracking-wider">
+              Bonus: completed in {game.turn} turns · faster = more XP
+            </p>
+          </div>
+        )}
+      </motion.div>
+
       {/* Summary log */}
-      <div className="w-full max-w-lg bg-zinc-900/70 border border-zinc-700/60 rounded-2xl p-4 max-h-52 overflow-y-auto">
+      <div className="w-full max-w-lg bg-zinc-900/70 border border-zinc-700/60 rounded-2xl p-4 max-h-44 overflow-y-auto">
         <p className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest mb-2 font-game">Battle Log</p>
         {game.logs.slice(-20).map((l) => (
           <p key={l.id} className={`text-xs leading-5 ${LOG_COLORS[l.type]}`}>{l.text}</p>
@@ -561,6 +695,7 @@ export default function DeckBattle() {
     fromEnemy: boolean;
   } | null>(null);
   const [logOpen, setLogOpen] = useState(false);
+  const [flyingCard, setFlyingCard] = useState<import("@/data/cards").CardData | null>(null);
 
   const enemyCancelRef = useRef(false);
 
@@ -575,7 +710,7 @@ export default function DeckBattle() {
   // Step-by-step enemy turn animation
   const runEnemyTurnAnimated = useCallback(async (steps: EnemyTurnStep[]) => {
     enemyCancelRef.current = false;
-    for (const { state: nextState, action, attackerId, targetId, targetIsHero } of steps) {
+    for (const { state: nextState, action, attackerId, targetId, targetIsHero, playedCard } of steps) {
       if (enemyCancelRef.current) break;
 
       if (action === "attack-minion" || action === "attack-hero") {
@@ -596,9 +731,15 @@ export default function DeckBattle() {
         await sleep(650);
 
       } else if (action === "play") {
-        // Enemy plays a card — apply state and pause so player can see
+        // Show flying card animation before revealing the minion on board
+        if (playedCard) {
+          setFlyingCard(playedCard);
+          await sleep(650);
+          if (enemyCancelRef.current) break;
+          setFlyingCard(null);
+        }
         setGame(nextState);
-        await sleep(900);
+        await sleep(600);
 
       } else if (action === "turn-start") {
         setGame(nextState);
@@ -712,6 +853,11 @@ export default function DeckBattle() {
         ].join(", "),
       }}
     >
+      {/* ══ FLYING CARD OVERLAY ════════════════════════════════════════════════ */}
+      <AnimatePresence>
+        {flyingCard && <FlyingEnemyCard key="flying" card={flyingCard} />}
+      </AnimatePresence>
+
       {/* ══ ENEMY ZONE ══════════════════════════════════════════════════════════ */}
       <div className="flex-1 flex flex-col min-h-0">
         {/* Enemy top strip */}
