@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { Link } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
-import { ArrowLeft, Swords, RotateCcw, Trophy, Skull, ChevronRight, Zap, ScrollText, X, ChevronUp, Coins } from "lucide-react";
+import { ArrowLeft, Swords, RotateCcw, Trophy, Skull, ChevronRight, Zap, ScrollText, X, ChevronUp, Coins, Timer, ChevronDown } from "lucide-react";
 import {
   GameState,
   BoardMinion,
@@ -529,10 +529,14 @@ function FlyingEnemyCard({ card }: { card: import("@/data/cards").CardData }) {
 }
 
 // ─── Game Over Screen ─────────────────────────────────────────────────────────
-function GameOverScreen({ game, onReset }: { game: GameState; onReset: () => void }) {
+const TURN_SECONDS = 30;
+
+function GameOverScreen({ game, onReset, timeBonus }: { game: GameState; onReset: () => void; timeBonus: number }) {
   const won = game.winner === "player";
-  const xp = won ? Math.max(20, 150 - game.turn * 8) : Math.min(30, 5 + game.turn * 2);
+  const baseXp = won ? Math.max(20, 150 - game.turn * 8) : Math.min(30, 5 + game.turn * 2);
+  const xp = baseXp + (won ? timeBonus : 0);
   const squad = won ? Math.max(1, Math.floor(xp / 15)) : 0;
+  const [logOpen, setLogOpen] = useState(false);
 
   return (
     <div className="min-h-screen flex flex-col items-center justify-center gap-6 p-8"
@@ -638,18 +642,44 @@ function GameOverScreen({ game, onReset }: { game: GameState; onReset: () => voi
         {won && (
           <div className="px-4 pb-3 text-center">
             <p className="text-[9px] text-zinc-600 font-game tracking-wider">
-              Bonus: completed in {game.turn} turns · faster = more XP
+              Completed in {game.turn} turns · time bonus: +{timeBonus} XP · faster = more
             </p>
           </div>
         )}
       </motion.div>
 
-      {/* Summary log */}
-      <div className="w-full max-w-lg bg-zinc-900/70 border border-zinc-700/60 rounded-2xl p-4 max-h-44 overflow-y-auto">
-        <p className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest mb-2 font-game">Battle Log</p>
-        {game.logs.slice(-20).map((l) => (
-          <p key={l.id} className={`text-xs leading-5 ${LOG_COLORS[l.type]}`}>{l.text}</p>
-        ))}
+      {/* Summary log — collapsible */}
+      <div className="w-full max-w-lg rounded-2xl border border-zinc-700/60 overflow-hidden">
+        <button
+          onClick={() => setLogOpen((o) => !o)}
+          className="w-full flex items-center justify-between px-4 py-2.5 bg-zinc-900/80 hover:bg-zinc-800/80 transition-colors"
+        >
+          <div className="flex items-center gap-2">
+            <ScrollText size={13} className="text-zinc-500" />
+            <span className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest font-game">Battle Log</span>
+          </div>
+          <motion.div animate={{ rotate: logOpen ? 180 : 0 }} transition={{ duration: 0.2 }}>
+            <ChevronDown size={14} className="text-zinc-600" />
+          </motion.div>
+        </button>
+        <AnimatePresence initial={false}>
+          {logOpen && (
+            <motion.div
+              key="log-body"
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: "auto", opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              transition={{ duration: 0.25, ease: "easeInOut" }}
+              className="overflow-hidden"
+            >
+              <div className="max-h-44 overflow-y-auto bg-zinc-900/70 px-4 py-3">
+                {game.logs.slice(-20).map((l) => (
+                  <p key={l.id} className={`text-xs leading-5 ${LOG_COLORS[l.type]}`}>{l.text}</p>
+                ))}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
       <div className="flex gap-4">
@@ -696,8 +726,34 @@ export default function DeckBattle() {
   } | null>(null);
   const [logOpen, setLogOpen] = useState(false);
   const [flyingCard, setFlyingCard] = useState<import("@/data/cards").CardData | null>(null);
+  const [turnTimeLeft, setTurnTimeLeft] = useState(TURN_SECONDS);
+  const [timeBonusTotal, setTimeBonusTotal] = useState(0);
+  const timeBonusRef = useRef(0);
 
   const enemyCancelRef = useRef(false);
+
+  // ── Turn countdown timer ──────────────────────────────────────────────────
+  // Reset timer whenever it becomes the player's turn
+  useEffect(() => {
+    if (game.isPlayerTurn && !game.isEnemyThinking && game.phase === "battle") {
+      setTurnTimeLeft(TURN_SECONDS);
+    }
+  }, [game.isPlayerTurn, game.isEnemyThinking, game.turn, game.phase]);
+
+  // Tick down every second
+  useEffect(() => {
+    if (!game.isPlayerTurn || game.isEnemyThinking || game.phase !== "battle") return;
+    const id = setInterval(() => {
+      setTurnTimeLeft((t) => {
+        if (t <= 1) {
+          clearInterval(id);
+          return 0;
+        }
+        return t - 1;
+      });
+    }, 1000);
+    return () => clearInterval(id);
+  }, [game.isPlayerTurn, game.isEnemyThinking, game.phase, game.turn]);
 
   // Trigger shake
   const doShake = useCallback((side: "player" | "enemy") => {
@@ -755,11 +811,30 @@ export default function DeckBattle() {
 
   const handleEndTurn = useCallback(() => {
     if (!game.isPlayerTurn || game.isEnemyThinking || attackAnim) return;
+    // Accumulate time bonus: each second left = 1 bonus XP (capped to be meaningful)
+    const bonus = Math.floor(turnTimeLeft * 0.8);
+    timeBonusRef.current += bonus;
+    setTimeBonusTotal((t) => t + bonus);
     const thinkingState = endPlayerTurn(game);
     const steps = buildEnemyTurnSteps(thinkingState);
     setGame(thinkingState);
     runEnemyTurnAnimated(steps);
-  }, [game, attackAnim, runEnemyTurnAnimated]);
+  }, [game, attackAnim, runEnemyTurnAnimated, turnTimeLeft]);
+
+  // Auto-end turn when timer hits 0 (placed after runEnemyTurnAnimated to avoid TDZ)
+  useEffect(() => {
+    if (turnTimeLeft !== 0 || !game.isPlayerTurn || game.isEnemyThinking || attackAnim) return;
+    const tid = setTimeout(() => {
+      setGame((g) => {
+        if (!g.isPlayerTurn || g.isEnemyThinking) return g;
+        const thinkingState = endPlayerTurn(g);
+        const steps = buildEnemyTurnSteps(thinkingState);
+        setTimeout(() => runEnemyTurnAnimated(steps), 0);
+        return thinkingState;
+      });
+    }, 300);
+    return () => clearTimeout(tid);
+  }, [turnTimeLeft, game.isPlayerTurn, game.isEnemyThinking, attackAnim, runEnemyTurnAnimated]);
 
   const handleCardClick = useCallback((idx: number) => {
     if (!game.isPlayerTurn || game.isEnemyThinking) return;
@@ -832,7 +907,7 @@ export default function DeckBattle() {
   }, []);
 
   if (game.phase === "game-over") {
-    return <GameOverScreen game={game} onReset={resetGame} />;
+    return <GameOverScreen game={game} onReset={resetGame} timeBonus={timeBonusRef.current} />;
   }
 
   const { player, enemy } = game;
@@ -970,6 +1045,50 @@ export default function DeckBattle() {
 
           {/* Turn counter */}
           <span className="text-[9px] text-zinc-600 font-game tracking-widest flex-shrink-0">TURN {game.turn}</span>
+
+          {/* Turn timer */}
+          {game.isPlayerTurn && !game.isEnemyThinking && (() => {
+            const pct = turnTimeLeft / TURN_SECONDS;
+            const urgent = turnTimeLeft <= 8;
+            const critical = turnTimeLeft <= 4;
+            const barColor = critical
+              ? "rgba(239,68,68,1)"
+              : urgent
+              ? "rgba(251,146,60,1)"
+              : "rgba(52,211,153,1)";
+            const glowColor = critical
+              ? "rgba(239,68,68,0.7)"
+              : urgent
+              ? "rgba(251,146,60,0.5)"
+              : "rgba(52,211,153,0.3)";
+            return (
+              <div className="flex items-center gap-1.5 flex-shrink-0">
+                <motion.div
+                  animate={critical ? { scale: [1, 1.2, 1] } : {}}
+                  transition={{ repeat: Infinity, duration: 0.5 }}
+                >
+                  <Timer size={11} style={{ color: barColor }} />
+                </motion.div>
+                <div className="relative w-20 h-1.5 rounded-full overflow-hidden bg-zinc-800/80">
+                  <motion.div
+                    className="absolute left-0 top-0 h-full rounded-full"
+                    style={{ background: barColor, boxShadow: `0 0 6px ${glowColor}` }}
+                    animate={{ width: `${pct * 100}%` }}
+                    transition={{ duration: 0.9, ease: "linear" }}
+                  />
+                </div>
+                <motion.span
+                  key={turnTimeLeft}
+                  initial={{ opacity: 0, y: -4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  className="text-[10px] font-game tabular-nums w-4 text-right"
+                  style={{ color: barColor }}
+                >
+                  {turnTimeLeft}
+                </motion.span>
+              </div>
+            );
+          })()}
 
           {/* END TURN button */}
           <motion.button
