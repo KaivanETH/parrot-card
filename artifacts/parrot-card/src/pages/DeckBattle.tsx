@@ -1,0 +1,797 @@
+import { useState, useEffect, useRef, useCallback } from "react";
+import { Link } from "wouter";
+import { motion, AnimatePresence } from "framer-motion";
+import { ArrowLeft, Swords, RotateCcw, Trophy, Skull, ChevronRight, Zap } from "lucide-react";
+import {
+  GameState,
+  BoardMinion,
+  BattleEntry,
+  createGame,
+  playCard,
+  selectMinion,
+  attackEnemyMinion,
+  attackEnemyHero,
+  endPlayerTurn,
+  runEnemyTurn,
+  MANA_COST,
+} from "@/data/deckGameLogic";
+import { CardData } from "@/data/cards";
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+const TIER_BORDER_GLOW: Record<string, string> = {
+  common: "border-zinc-500",
+  uncommon: "border-emerald-400 shadow-[0_0_12px_rgba(52,211,153,0.5)]",
+  rare: "border-blue-400 shadow-[0_0_14px_rgba(96,165,250,0.6)]",
+  legendary: "border-yellow-400 shadow-[0_0_20px_rgba(250,204,21,0.7)]",
+};
+const TIER_GRADIENT: Record<string, string> = {
+  common: "from-zinc-800 to-zinc-900",
+  uncommon: "from-emerald-950 to-zinc-900",
+  rare: "from-blue-950 to-zinc-900",
+  legendary: "from-yellow-950 to-zinc-900",
+};
+const LOG_COLORS: Record<string, string> = {
+  player: "text-cyan-300",
+  enemy: "text-rose-400",
+  system: "text-zinc-400",
+  death: "text-orange-400",
+  draw: "text-violet-300",
+};
+
+function useBasePath() {
+  const base = import.meta.env.BASE_URL;
+  return (img: string) => `${base}characters/${img.replace("/characters/", "")}`;
+}
+
+// ─── Mana Crystals ────────────────────────────────────────────────────────────
+function ManaCrystals({ mana, maxMana }: { mana: number; maxMana: number }) {
+  return (
+    <div className="flex flex-col items-center gap-0.5">
+      <div className="flex flex-wrap gap-0.5 max-w-[72px] justify-center">
+        {Array.from({ length: Math.max(maxMana, 1) }).map((_, i) => (
+          <motion.div
+            key={i}
+            animate={i < mana ? { scale: [1, 1.2, 1] } : { scale: 1 }}
+            transition={{ duration: 0.3, delay: i * 0.04 }}
+            className={`w-3.5 h-3.5 rounded-full border transition-all duration-300 ${
+              i < mana
+                ? "bg-blue-400 border-blue-200 shadow-[0_0_6px_rgba(96,165,250,1)]"
+                : "bg-zinc-800 border-zinc-600"
+            }`}
+          />
+        ))}
+      </div>
+      <span className="text-blue-300 font-bold text-xs tabular-nums">{mana}/{maxMana}</span>
+    </div>
+  );
+}
+
+// ─── Hero Portrait ────────────────────────────────────────────────────────────
+function HeroPortrait({
+  image, hp, maxHP, armor, isEnemy, isTargetable, onClick,
+}: {
+  image: string; hp: number; maxHP: number; armor: number;
+  isEnemy: boolean; isTargetable?: boolean; onClick?: () => void;
+}) {
+  const toSrc = useBasePath();
+  const hpPct = Math.max(0, (hp / maxHP) * 100);
+  const isLow = hp <= 10;
+
+  return (
+    <motion.div
+      onClick={onClick}
+      whileHover={isTargetable ? { scale: 1.08 } : {}}
+      whileTap={isTargetable ? { scale: 0.93 } : {}}
+      className={`flex flex-col items-center gap-1 ${isTargetable ? "cursor-pointer" : "cursor-default"}`}
+    >
+      {/* Circle portrait */}
+      <div className={[
+        "relative w-20 h-20 rounded-full border-4 overflow-hidden transition-all duration-200",
+        isEnemy ? "border-rose-500" : "border-emerald-500",
+        isTargetable ? "border-pink-400 shadow-[0_0_24px_rgba(236,72,153,0.9)]" : "",
+      ].join(" ")}>
+        <img src={toSrc(image)} alt="hero" className="w-full h-full object-cover" />
+        {isTargetable && (
+          <motion.div
+            className="absolute inset-0 bg-pink-500/25"
+            animate={{ opacity: [0.25, 0.5, 0.25] }}
+            transition={{ repeat: Infinity, duration: 0.8 }}
+          />
+        )}
+        {/* Sword attack button overlay */}
+        {isTargetable && (
+          <div className="absolute inset-0 flex items-center justify-center">
+            <Swords className="text-white drop-shadow-lg" size={28} />
+          </div>
+        )}
+      </div>
+
+      {/* HP bar */}
+      <div className="w-20 h-2 bg-zinc-700/80 rounded-full overflow-hidden border border-zinc-600">
+        <motion.div
+          className={`h-full rounded-full ${hpPct > 50 ? "bg-emerald-400" : hpPct > 25 ? "bg-yellow-400" : "bg-red-500"}`}
+          animate={{ width: `${hpPct}%` }}
+          transition={{ duration: 0.5, ease: "easeOut" }}
+        />
+      </div>
+
+      {/* HP number */}
+      <div className="flex items-center gap-1">
+        <motion.span
+          key={hp}
+          animate={{ scale: [1.3, 1] }}
+          transition={{ duration: 0.3 }}
+          className={`text-base font-black ${isLow ? "text-red-400" : "text-white"}`}
+        >
+          {hp}
+        </motion.span>
+        {armor > 0 && <span className="text-xs text-blue-300 font-bold">🛡{armor}</span>}
+      </div>
+    </motion.div>
+  );
+}
+
+// ─── Enemy Hand (face-down cards) ─────────────────────────────────────────────
+function EnemyHand({ count }: { count: number }) {
+  const cards = Array.from({ length: Math.min(count, 10) });
+  return (
+    <div className="flex items-end justify-center gap-0.5">
+      {cards.map((_, i) => {
+        const center = (cards.length - 1) / 2;
+        const rot = (i - center) * 5;
+        const ty = Math.abs(i - center) * 4;
+        return (
+          <motion.div
+            key={i}
+            style={{ rotate: `${rot}deg`, translateY: `${ty}px` }}
+            className="w-8 h-12 rounded-md bg-gradient-to-b from-violet-800 to-zinc-900 border-2 border-violet-600 flex-shrink-0"
+          />
+        );
+      })}
+    </div>
+  );
+}
+
+// ─── Board Minion Token ───────────────────────────────────────────────────────
+function MinionToken({
+  minion, isEnemy, isSelected, isTargetable, onClick,
+}: {
+  minion: BoardMinion; isEnemy: boolean;
+  isSelected?: boolean; isTargetable?: boolean; onClick?: () => void;
+}) {
+  const toSrc = useBasePath();
+  const asleep = !minion.canAttack && !isEnemy;
+
+  return (
+    <motion.div
+      onClick={onClick}
+      initial={{ scale: 0, opacity: 0, y: isEnemy ? -20 : 20 }}
+      animate={{ scale: 1, opacity: 1, y: 0 }}
+      exit={{ scale: 0, opacity: 0, transition: { duration: 0.2 } }}
+      whileHover={onClick ? { scale: 1.12, y: isEnemy ? 4 : -6 } : {}}
+      whileTap={onClick ? { scale: 0.92 } : {}}
+      className={[
+        "relative w-20 h-24 rounded-xl border-2 flex flex-col overflow-hidden transition-shadow duration-150 flex-shrink-0",
+        TIER_BORDER_GLOW[minion.card.tier],
+        `bg-gradient-to-b ${TIER_GRADIENT[minion.card.tier]}`,
+        isSelected ? "ring-2 ring-cyan-400 ring-offset-1 ring-offset-zinc-950 scale-105" : "",
+        isTargetable ? "ring-2 ring-pink-500 ring-offset-1 ring-offset-zinc-950 cursor-pointer shadow-[0_0_20px_rgba(236,72,153,0.8)]" : "",
+        asleep ? "opacity-55" : "",
+        onClick ? "cursor-pointer" : "cursor-default",
+      ].join(" ")}
+    >
+      {/* Taunt border glow */}
+      {minion.hasTaunt && (
+        <div className="absolute inset-0 rounded-xl border-[3px] border-yellow-300/70 pointer-events-none" />
+      )}
+      {/* Divine shield shimmer */}
+      {minion.isDivineShield && (
+        <motion.div
+          className="absolute inset-0 rounded-xl pointer-events-none bg-blue-300/15"
+          animate={{ opacity: [0.15, 0.4, 0.15] }}
+          transition={{ repeat: Infinity, duration: 1.5 }}
+        />
+      )}
+
+      {/* Card image */}
+      <div className="flex-1 flex items-center justify-center pt-1">
+        <img src={toSrc(minion.card.image)} alt={minion.card.name} className="h-14 object-contain" />
+      </div>
+
+      {/* ATK | Name | HP */}
+      <div className="flex justify-between items-center px-1.5 pb-1.5 bg-black/50">
+        {/* ATK */}
+        <div className="w-6 h-6 rounded-full bg-red-700 border border-red-400 flex items-center justify-center">
+          <span className="text-[10px] font-black text-white">{minion.atk}</span>
+        </div>
+
+        {/* Name + badges */}
+        <div className="flex flex-col items-center flex-1 mx-1">
+          <span className="text-[7px] text-white/80 font-bold font-game truncate max-w-[42px]">{minion.card.name}</span>
+          {minion.hasTaunt && <span className="text-[6px] text-yellow-400 font-black tracking-wider">TAUNT</span>}
+          {minion.isDivineShield && <span className="text-[6px] text-blue-300 font-black">✦DIVINE</span>}
+        </div>
+
+        {/* HP */}
+        <div className={`w-6 h-6 rounded-full border flex items-center justify-center ${
+          minion.currentHP <= 1 ? "bg-red-700 border-red-400" : "bg-emerald-800 border-emerald-400"
+        }`}>
+          <span className="text-[10px] font-black text-white">{minion.currentHP}</span>
+        </div>
+      </div>
+
+      {/* Sleep "zzz" badge */}
+      {asleep && (
+        <div className="absolute top-1 right-1 bg-zinc-700/80 rounded-full w-4 h-4 flex items-center justify-center">
+          <span className="text-[8px] text-zinc-300">z</span>
+        </div>
+      )}
+
+      {/* Target crosshair */}
+      {isTargetable && (
+        <motion.div
+          className="absolute inset-0 bg-pink-600/20 rounded-xl pointer-events-none"
+          animate={{ opacity: [0.2, 0.4, 0.2] }}
+          transition={{ repeat: Infinity, duration: 0.7 }}
+        />
+      )}
+    </motion.div>
+  );
+}
+
+// ─── Board Row (with empty slot hints) ───────────────────────────────────────
+function BoardRow({
+  minions, isEnemy, selectedMinionId, onEnemyMinionClick, onPlayerMinionClick,
+}: {
+  minions: BoardMinion[]; isEnemy: boolean;
+  selectedMinionId?: string | null;
+  onEnemyMinionClick?: (id: string) => void;
+  onPlayerMinionClick?: (id: string) => void;
+}) {
+  return (
+    <div className="flex items-center justify-center gap-2 min-h-[100px] flex-wrap px-4">
+      {minions.length === 0 && (
+        <div className="flex items-center justify-center w-full">
+          <p className="text-zinc-700/60 text-xs font-game tracking-[0.3em] uppercase">
+            {isEnemy ? "— Enemy Board —" : "— Your Board —"}
+          </p>
+        </div>
+      )}
+      <AnimatePresence>
+        {minions.map((m) => {
+          const isEnemyTarget = isEnemy && !!selectedMinionId;
+          const isPlayerSelected = !isEnemy && selectedMinionId === m.instanceId;
+          return (
+            <MinionToken
+              key={m.instanceId}
+              minion={m}
+              isEnemy={isEnemy}
+              isSelected={isPlayerSelected}
+              isTargetable={isEnemyTarget}
+              onClick={
+                isEnemy && onEnemyMinionClick
+                  ? () => onEnemyMinionClick(m.instanceId)
+                  : !isEnemy && onPlayerMinionClick
+                  ? () => onPlayerMinionClick(m.instanceId)
+                  : undefined
+              }
+            />
+          );
+        })}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+// ─── Hand Card ────────────────────────────────────────────────────────────────
+function HandCard({
+  card, index, total, isSelected, canPlay, onClick,
+}: {
+  card: CardData; index: number; total: number;
+  isSelected: boolean; canPlay: boolean; onClick: () => void;
+}) {
+  const base = import.meta.env.BASE_URL;
+  const imgSrc = `${base}characters/${card.image.replace("/characters/", "")}`;
+  const cost = MANA_COST[card.tier];
+  const center = (total - 1) / 2;
+  const offset = index - center;
+  const baseRotate = offset * 4;
+  // Outer cards rise UP in the fan (negative y = move up)
+  const baseY = -(Math.abs(offset) * 10);
+
+  return (
+    <motion.div
+      onClick={onClick}
+      animate={
+        isSelected
+          ? { y: baseY - 36, rotate: 0, scale: 1.13, zIndex: 50 }
+          : { y: baseY, rotate: baseRotate, scale: 1, zIndex: index + 1 }
+      }
+      whileHover={
+        !isSelected
+          ? { y: baseY - 28, rotate: 0, scale: 1.1, zIndex: 50, transition: { duration: 0.15 } }
+          : {}
+      }
+      whileTap={{ scale: 0.93 }}
+      transition={{ type: "spring", stiffness: 280, damping: 24 }}
+      className={[
+        "relative w-24 flex-shrink-0 rounded-xl border-2 cursor-pointer overflow-visible",
+        TIER_BORDER_GLOW[card.tier],
+        isSelected ? "ring-2 ring-pink-400 ring-offset-1 ring-offset-zinc-950" : "",
+      ].join(" ")}
+      style={{ originX: 0.5, originY: 1, position: "relative" }}
+    >
+      {/* Inner card content */}
+      <div className={`w-full rounded-xl overflow-hidden bg-gradient-to-b ${TIER_GRADIENT[card.tier]}`}>
+        {/* Mana cost gem */}
+        <div className="absolute -top-2 -left-2 z-20 w-7 h-7 rounded-full bg-blue-700 border-2 border-blue-300 flex items-center justify-center shadow-[0_0_10px_rgba(96,165,250,0.9)]">
+          <span className="text-xs font-black text-white">{cost}</span>
+        </div>
+
+        {/* NFT badge */}
+        {card.isNFT && (
+          <div className="absolute -top-2 -right-2 z-20 bg-pink-600 border border-pink-300 rounded-sm px-1 text-[7px] font-black text-white tracking-wider">NFT</div>
+        )}
+
+        {/* Image */}
+        <div className="flex items-center justify-center h-20 pt-3 px-1 bg-black/20">
+          <img src={imgSrc} alt={card.name} className="h-full object-contain" />
+        </div>
+
+        {/* Name + tier */}
+        <div className="px-1.5 pt-1 pb-0.5 bg-black/30">
+          <p className="text-[9px] font-black text-white font-game tracking-wide truncate text-center leading-tight">{card.name}</p>
+          <p className="text-[7px] text-zinc-400 text-center capitalize leading-tight">{card.tier}</p>
+        </div>
+
+        {/* ATK / HP row */}
+        <div className="flex justify-between items-center px-2 pb-2 bg-black/40">
+          <div className="w-5 h-5 rounded-full bg-red-700 border border-red-400 flex items-center justify-center">
+            <span className="text-[9px] font-black text-white">{Math.max(1, Math.round(card.stats.atk / 7))}</span>
+          </div>
+          <div className="w-5 h-5 rounded-full bg-emerald-800 border border-emerald-400 flex items-center justify-center">
+            <span className="text-[9px] font-black text-white">{Math.max(1, Math.round(card.stats.def / 7))}</span>
+          </div>
+        </div>
+
+        {/* Unplayable overlay */}
+        {!canPlay && (
+          <div className="absolute inset-0 bg-zinc-900/70 rounded-xl pointer-events-none" />
+        )}
+
+        {/* Selected pulse border */}
+        {isSelected && (
+          <motion.div
+            className="absolute inset-0 rounded-xl pointer-events-none border-2 border-pink-400"
+            animate={{ opacity: [0.5, 1, 0.5] }}
+            transition={{ repeat: Infinity, duration: 0.7 }}
+          />
+        )}
+      </div>
+    </motion.div>
+  );
+}
+
+// ─── Deck Pile ────────────────────────────────────────────────────────────────
+function DeckPile({ count, isEnemy }: { count: number; isEnemy: boolean }) {
+  return (
+    <div className="flex flex-col items-center gap-1">
+      <div className="relative w-12 h-16 rounded-lg">
+        {[2, 1, 0].map((i) => (
+          <div
+            key={i}
+            className={`absolute w-full h-full rounded-lg border-2 ${isEnemy ? "border-rose-700 bg-rose-950" : "border-violet-700 bg-violet-950"}`}
+            style={{ top: `${-i * 2}px`, left: `${i * 1}px`, zIndex: i === 0 ? 3 : i === 1 ? 2 : 1 }}
+          />
+        ))}
+        <div className="absolute inset-0 z-10 flex items-center justify-center rounded-lg bg-gradient-to-b from-violet-900/60 to-zinc-900/60 border-2 border-violet-600">
+          <span className="text-white font-black text-lg">{count}</span>
+        </div>
+      </div>
+      <span className="text-[9px] text-zinc-500 font-game tracking-wider">DECK</span>
+    </div>
+  );
+}
+
+// ─── Battle Log ───────────────────────────────────────────────────────────────
+function BattleLog({ logs }: { logs: BattleEntry[] }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => { ref.current?.scrollIntoView({ behavior: "smooth" }); }, [logs.length]);
+  const recent = logs.slice(-12);
+
+  return (
+    <div className="flex-1 overflow-y-auto max-h-full min-w-0 pr-1">
+      {recent.map((l) => (
+        <motion.p
+          key={l.id}
+          initial={{ opacity: 0, x: -8 }}
+          animate={{ opacity: 1, x: 0 }}
+          className={`text-[10px] leading-[1.5] ${LOG_COLORS[l.type]}`}
+        >
+          {l.text}
+        </motion.p>
+      ))}
+      <div ref={ref} />
+    </div>
+  );
+}
+
+// ─── Game Over Screen ─────────────────────────────────────────────────────────
+function GameOverScreen({ game, onReset }: { game: GameState; onReset: () => void }) {
+  const won = game.winner === "player";
+  return (
+    <div className="min-h-screen flex flex-col items-center justify-center gap-8 p-8"
+      style={{ background: "radial-gradient(ellipse at center, rgba(120,40,180,0.2) 0%, hsl(260 25% 7%) 70%)" }}
+    >
+      <motion.div
+        initial={{ scale: 0.6, opacity: 0 }}
+        animate={{ scale: 1, opacity: 1 }}
+        transition={{ type: "spring", stiffness: 180 }}
+        className="text-center"
+      >
+        <motion.div
+          animate={{ rotate: [0, -10, 10, -10, 10, 0] }}
+          transition={{ delay: 0.4, duration: 0.6 }}
+        >
+          {won ? <Trophy className="text-yellow-400 mx-auto mb-4" size={90} /> : <Skull className="text-red-500 mx-auto mb-4" size={90} />}
+        </motion.div>
+        <h1
+          className="font-game text-7xl tracking-widest"
+          style={{
+            color: won ? "#facc15" : "#ef4444",
+            textShadow: won
+              ? "0 0 50px rgba(250,204,21,0.8), 6px 6px 0 #713f12"
+              : "0 0 50px rgba(239,68,68,0.7), 6px 6px 0 #7f1d1d",
+          }}
+        >
+          {won ? "VICTORY!" : "DEFEATED"}
+        </h1>
+        <p className="text-zinc-400 mt-3 text-sm">
+          {won ? `Crushed the enemy in ${game.turn} turns!` : `Better luck next time... (turn ${game.turn})`}
+        </p>
+      </motion.div>
+
+      {/* Summary log */}
+      <div className="w-full max-w-lg bg-zinc-900/70 border border-zinc-700/60 rounded-2xl p-4 max-h-52 overflow-y-auto">
+        <p className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest mb-2 font-game">Battle Log</p>
+        {game.logs.slice(-20).map((l) => (
+          <p key={l.id} className={`text-xs leading-5 ${LOG_COLORS[l.type]}`}>{l.text}</p>
+        ))}
+      </div>
+
+      <div className="flex gap-4">
+        <motion.button
+          onClick={onReset}
+          whileHover={{ scale: 1.04 }}
+          whileTap={{ scale: 0.96 }}
+          className="flex items-center gap-2 bg-pink-600 hover:bg-pink-500 text-white font-game tracking-widest text-xl py-3 px-10 rounded-xl shadow-[0_0_20px_rgba(236,72,153,0.5)]"
+        >
+          <RotateCcw size={18} /> PLAY AGAIN
+        </motion.button>
+        <Link href="/">
+          <motion.button
+            whileHover={{ scale: 1.04 }} whileTap={{ scale: 0.96 }}
+            className="flex items-center gap-2 bg-zinc-800 border border-zinc-600 text-white font-game tracking-widest text-xl py-3 px-10 rounded-xl"
+          >
+            <ArrowLeft size={18} /> HOME
+          </motion.button>
+        </Link>
+      </div>
+    </div>
+  );
+}
+
+// ─── Main DeckBattle ──────────────────────────────────────────────────────────
+export default function DeckBattle() {
+  const [game, setGame] = useState<GameState>(() => createGame());
+  const [shake, setShake] = useState<"player" | "enemy" | null>(null);
+
+  // Trigger shake
+  const doShake = useCallback((side: "player" | "enemy") => {
+    setShake(side);
+    setTimeout(() => setShake(null), 500);
+  }, []);
+
+  // Enemy AI runs automatically after end turn
+  useEffect(() => {
+    if (!game.isPlayerTurn && game.isEnemyThinking && game.phase === "playing") {
+      const t = setTimeout(() => {
+        doShake("player");
+        setGame((g) => runEnemyTurn(g));
+      }, 1800);
+      return () => clearTimeout(t);
+    }
+  }, [game.isPlayerTurn, game.isEnemyThinking, game.phase, doShake]);
+
+  const handleEndTurn = useCallback(() => {
+    if (!game.isPlayerTurn || game.isEnemyThinking) return;
+    setGame((g) => endPlayerTurn(g));
+  }, [game.isPlayerTurn, game.isEnemyThinking]);
+
+  const handleCardClick = useCallback((idx: number) => {
+    if (!game.isPlayerTurn || game.isEnemyThinking) return;
+    const card = game.player.hand[idx];
+    if (!card) return;
+    const cost = MANA_COST[card.tier];
+    if (game.selectedCardIdx === idx) {
+      setGame((g) => ({ ...g, selectedCardIdx: null, selectMode: "none" }));
+    } else if (cost <= game.player.mana && game.player.board.length < 7) {
+      setGame((g) => ({ ...g, selectedCardIdx: idx, selectedMinionId: null, selectMode: "card-selected" }));
+    }
+  }, [game]);
+
+  const handlePlayCard = useCallback(() => {
+    if (game.selectedCardIdx === null) return;
+    setGame((g) => playCard(g, g.selectedCardIdx!));
+  }, [game.selectedCardIdx]);
+
+  const handlePlayerMinionClick = useCallback((id: string) => {
+    if (!game.isPlayerTurn || game.isEnemyThinking) return;
+    setGame((g) => selectMinion(g, id));
+  }, [game.isPlayerTurn, game.isEnemyThinking]);
+
+  const handleEnemyMinionClick = useCallback((id: string) => {
+    if (!game.selectedMinionId) return;
+    doShake("enemy");
+    setGame((g) => attackEnemyMinion(g, id));
+  }, [game.selectedMinionId, doShake]);
+
+  const handleAttackHero = useCallback(() => {
+    if (!game.isPlayerTurn || !game.selectedMinionId) return;
+    const hasTaunt = game.enemy.board.some((m) => m.hasTaunt);
+    if (hasTaunt) return;
+    doShake("enemy");
+    setGame((g) => attackEnemyHero(g));
+  }, [game, doShake]);
+
+  const cancelSelection = useCallback(() => {
+    setGame((g) => ({ ...g, selectedCardIdx: null, selectedMinionId: null, selectMode: "none" }));
+  }, []);
+
+  const resetGame = useCallback(() => setGame(createGame()), []);
+
+  if (game.phase === "game-over") {
+    return <GameOverScreen game={game} onReset={resetGame} />;
+  }
+
+  const { player, enemy } = game;
+  const selectedCard = game.selectedCardIdx !== null ? player.hand[game.selectedCardIdx] : null;
+  const selectedMinion = game.selectedMinionId ? player.board.find((m) => m.instanceId === game.selectedMinionId) : null;
+  const hasTauntOnEnemy = enemy.board.some((m) => m.hasTaunt);
+  const canAttackHero = !!game.selectedMinionId && !hasTauntOnEnemy;
+  const canEndTurn = game.isPlayerTurn && !game.isEnemyThinking;
+
+  return (
+    <div
+      className="h-screen flex flex-col overflow-hidden select-none"
+      style={{
+        background: [
+          "radial-gradient(ellipse at 50% 0%, rgba(239,68,68,0.12) 0%, transparent 45%)",
+          "radial-gradient(ellipse at 50% 100%, rgba(168,85,247,0.12) 0%, transparent 45%)",
+          "hsl(260 25% 6%)",
+        ].join(", "),
+      }}
+    >
+      {/* ══ ENEMY ZONE ══════════════════════════════════════════════════════════ */}
+      <div className="flex-1 flex flex-col min-h-0">
+        {/* Enemy top strip */}
+        <div className="flex items-center justify-between px-4 pt-2 pb-1 gap-2">
+          {/* Hero portrait */}
+          <HeroPortrait
+            image={enemy.heroImage}
+            hp={enemy.hp}
+            maxHP={enemy.maxHP}
+            armor={enemy.armor}
+            isEnemy={true}
+            isTargetable={canAttackHero}
+            onClick={canAttackHero ? handleAttackHero : undefined}
+          />
+
+          {/* Enemy hand */}
+          <div className="flex flex-col items-center gap-1 flex-1">
+            <EnemyHand count={enemy.hand.length} />
+            {enemy.hand.length > 0 && (
+              <span className="text-[10px] text-zinc-600">{enemy.hand.length} cards</span>
+            )}
+          </div>
+
+          {/* Enemy mana + deck */}
+          <div className="flex items-center gap-3">
+            <ManaCrystals mana={enemy.mana} maxMana={enemy.maxMana} />
+            <DeckPile count={enemy.deck.length} isEnemy={true} />
+          </div>
+        </div>
+
+        {/* Turn badge */}
+        <div className="flex justify-center">
+          {!game.isPlayerTurn && (
+            <motion.div
+              initial={{ opacity: 0, scale: 0.8 }}
+              animate={{ opacity: 1, scale: 1 }}
+              className="bg-rose-900/80 border border-rose-600 text-rose-300 text-[10px] font-game tracking-widest px-3 py-0.5 rounded-full"
+            >
+              ENEMY TURN
+            </motion.div>
+          )}
+        </div>
+
+        {/* Enemy board */}
+        <motion.div
+          className="flex-1 flex items-center"
+          animate={shake === "player" ? { x: [-6, 6, -5, 5, -3, 0] } : {}}
+          transition={{ duration: 0.4 }}
+        >
+          <BoardRow
+            minions={enemy.board}
+            isEnemy={true}
+            selectedMinionId={game.selectedMinionId}
+            onEnemyMinionClick={game.selectMode === "minion-selected" ? handleEnemyMinionClick : undefined}
+          />
+        </motion.div>
+      </div>
+
+      {/* ══ DIVIDER: BATTLE LOG + END TURN ══════════════════════════════════════ */}
+      <div
+        className="flex items-stretch gap-3 px-4 py-1.5 border-y"
+        style={{
+          borderColor: "rgba(168,85,247,0.25)",
+          background: "linear-gradient(90deg, rgba(30,10,60,0.7) 0%, rgba(10,10,20,0.85) 50%, rgba(30,10,60,0.7) 100%)",
+        }}
+      >
+        {/* Bolt icon */}
+        <div className="flex items-center flex-shrink-0">
+          <Zap size={14} className="text-pink-500" />
+        </div>
+
+        {/* Battle log */}
+        <div className="flex-1 overflow-hidden max-h-20">
+          <BattleLog logs={game.logs} />
+        </div>
+
+        {/* Turn info + button */}
+        <div className="flex flex-col items-center justify-center gap-1 flex-shrink-0">
+          <span className="text-[9px] text-zinc-600 font-game tracking-widest">TURN {game.turn}</span>
+          <motion.button
+            onClick={handleEndTurn}
+            disabled={!canEndTurn}
+            whileHover={canEndTurn ? { scale: 1.05 } : {}}
+            whileTap={canEndTurn ? { scale: 0.95 } : {}}
+            className={[
+              "flex items-center gap-1.5 font-game tracking-widest text-sm py-2 px-5 rounded-xl border transition-all duration-200",
+              canEndTurn
+                ? "bg-emerald-700 hover:bg-emerald-600 border-emerald-400 text-white shadow-[0_0_16px_rgba(52,211,153,0.5)]"
+                : "bg-zinc-800/60 border-zinc-600 text-zinc-500 cursor-not-allowed",
+            ].join(" ")}
+          >
+            {game.isEnemyThinking ? (
+              <>
+                <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 0.8, ease: "linear" }}>
+                  <Swords size={13} />
+                </motion.div>
+                THINKING
+              </>
+            ) : (
+              <>END TURN <ChevronRight size={13} /></>
+            )}
+          </motion.button>
+        </div>
+      </div>
+
+      {/* ══ PLAYER ZONE ═════════════════════════════════════════════════════════ */}
+      <div className="flex-1 flex flex-col min-h-0">
+        {/* Player board */}
+        <motion.div
+          className="flex-1 flex items-center"
+          animate={shake === "enemy" ? { x: [-6, 6, -5, 5, -3, 0] } : {}}
+          transition={{ duration: 0.4 }}
+        >
+          <BoardRow
+            minions={player.board}
+            isEnemy={false}
+            selectedMinionId={game.selectedMinionId}
+            onPlayerMinionClick={
+              game.selectMode !== "minion-selected" && game.isPlayerTurn
+                ? handlePlayerMinionClick
+                : undefined
+            }
+          />
+        </motion.div>
+
+        {/* Player bottom strip */}
+        <div className="flex items-center justify-between px-4 pb-1 pt-1 gap-2">
+          {/* Hero portrait */}
+          <HeroPortrait
+            image={player.heroImage}
+            hp={player.hp}
+            maxHP={player.maxHP}
+            armor={player.armor}
+            isEnemy={false}
+          />
+
+          {/* Status message */}
+          <div className="flex-1 flex flex-col items-center justify-center gap-1 px-2 min-h-[48px]">
+            <AnimatePresence mode="wait">
+              {selectedCard && (
+                <motion.div key="play-card" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} className="flex items-center gap-2">
+                  <button
+                    onClick={handlePlayCard}
+                    className="bg-pink-600 hover:bg-pink-500 text-white font-game text-sm px-5 py-1.5 rounded-xl tracking-wider border border-pink-400 shadow-[0_0_14px_rgba(236,72,153,0.5)] transition-colors"
+                  >
+                    PLAY {selectedCard.name.toUpperCase()}
+                  </button>
+                  <button onClick={cancelSelection} className="text-zinc-600 hover:text-zinc-400 text-xs">✕</button>
+                </motion.div>
+              )}
+              {selectedMinion && !selectedCard && (
+                <motion.div key="attack" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} className="flex items-center gap-2">
+                  <span className="text-cyan-400 text-xs font-bold font-game tracking-wider">
+                    ⚔ {selectedMinion.card.name} — pick a target
+                  </span>
+                  <button onClick={cancelSelection} className="text-zinc-600 hover:text-zinc-400 text-xs">✕</button>
+                </motion.div>
+              )}
+              {!selectedCard && !selectedMinion && (
+                <motion.span key="hint" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-zinc-600 text-[10px] font-game tracking-wider text-center">
+                  {!game.isPlayerTurn
+                    ? "Enemy is thinking..."
+                    : player.hand.some((c) => MANA_COST[c.tier] <= player.mana)
+                    ? "Click a card to play, or a minion to attack"
+                    : "Not enough mana — attack or End Turn"}
+                </motion.span>
+              )}
+            </AnimatePresence>
+          </div>
+
+          {/* Player mana + deck */}
+          <div className="flex items-center gap-3">
+            <ManaCrystals mana={player.mana} maxMana={player.maxMana} />
+            <DeckPile count={player.deck.length} isEnemy={false} />
+          </div>
+        </div>
+      </div>
+
+      {/* ══ PLAYER HAND ══════════════════════════════════════════════════════════ */}
+      <div
+        className="flex-shrink-0 flex items-end justify-center gap-0.5 px-6 pb-3 pt-2 relative min-h-[140px]"
+        style={{ background: "linear-gradient(0deg, rgba(0,0,0,0.6) 0%, transparent 100%)" }}
+      >
+        {/* Exit button */}
+        <Link href="/">
+          <motion.button
+            whileHover={{ scale: 1.05 }}
+            className="absolute left-3 bottom-3 flex items-center gap-1 text-zinc-600 hover:text-zinc-400 text-xs bg-zinc-900/80 border border-zinc-700 rounded-lg px-2 py-1"
+          >
+            <ArrowLeft size={11} /> Exit
+          </motion.button>
+        </Link>
+
+        <AnimatePresence>
+          {player.hand.length === 0 && (
+            <motion.p
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              className="text-zinc-700 text-xs font-game tracking-[0.3em] pb-4"
+            >
+              — EMPTY HAND —
+            </motion.p>
+          )}
+          {player.hand.map((card, i) => {
+            const cost = MANA_COST[card.tier];
+            const canPlay = game.isPlayerTurn && cost <= player.mana && player.board.length < 7;
+            return (
+              <HandCard
+                key={`${card.id}-${i}`}
+                card={card}
+                index={i}
+                total={player.hand.length}
+                isSelected={game.selectedCardIdx === i}
+                canPlay={canPlay}
+                onClick={() => handleCardClick(i)}
+              />
+            );
+          })}
+        </AnimatePresence>
+      </div>
+    </div>
+  );
+}
