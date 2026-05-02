@@ -5,6 +5,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import Home from "@/pages/Home";
 import Collection from "@/pages/Collection";
 import DeckBattle from "@/pages/DeckBattle";
+import DeckBuilder from "@/pages/DeckBuilder";
 
 const queryClient = new QueryClient();
 
@@ -24,6 +25,7 @@ function Router() {
     <Switch>
       <Route path="/" component={Home} />
       <Route path="/collection" component={Collection} />
+      <Route path="/deck-builder" component={DeckBuilder} />
       <Route path="/battle" component={DeckBattle} />
       <Route component={NotFound} />
     </Switch>

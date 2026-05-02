@@ -14,6 +14,7 @@ import {
   endPlayerTurn,
   runEnemyTurn,
   MANA_COST,
+  MAX_BOARD_SIZE,
 } from "@/data/deckGameLogic";
 import { CardData } from "@/data/cards";
 
@@ -483,7 +484,16 @@ function GameOverScreen({ game, onReset }: { game: GameState; onReset: () => voi
 
 // ─── Main DeckBattle ──────────────────────────────────────────────────────────
 export default function DeckBattle() {
-  const [game, setGame] = useState<GameState>(() => createGame());
+  const [game, setGame] = useState<GameState>(() => {
+    try {
+      const stored = sessionStorage.getItem("parrot-card-deck");
+      if (stored) {
+        const ids: string[] = JSON.parse(stored);
+        return createGame(ids);
+      }
+    } catch { /* ignore */ }
+    return createGame();
+  });
   const [shake, setShake] = useState<"player" | "enemy" | null>(null);
 
   // Trigger shake
@@ -515,7 +525,7 @@ export default function DeckBattle() {
     const cost = MANA_COST[card.tier];
     if (game.selectedCardIdx === idx) {
       setGame((g) => ({ ...g, selectedCardIdx: null, selectMode: "none" }));
-    } else if (cost <= game.player.mana && game.player.board.length < 7) {
+    } else if (cost <= game.player.mana && game.player.board.length < MAX_BOARD_SIZE) {
       setGame((g) => ({ ...g, selectedCardIdx: idx, selectedMinionId: null, selectMode: "card-selected" }));
     }
   }, [game]);
@@ -548,7 +558,17 @@ export default function DeckBattle() {
     setGame((g) => ({ ...g, selectedCardIdx: null, selectedMinionId: null, selectMode: "none" }));
   }, []);
 
-  const resetGame = useCallback(() => setGame(createGame()), []);
+  const resetGame = useCallback(() => {
+    try {
+      const stored = sessionStorage.getItem("parrot-card-deck");
+      if (stored) {
+        const ids: string[] = JSON.parse(stored);
+        setGame(createGame(ids));
+        return;
+      }
+    } catch { /* ignore */ }
+    setGame(createGame());
+  }, []);
 
   if (game.phase === "game-over") {
     return <GameOverScreen game={game} onReset={resetGame} />;
@@ -615,12 +635,23 @@ export default function DeckBattle() {
           )}
         </div>
 
-        {/* Enemy board */}
+        {/* Enemy board — field zone */}
         <motion.div
-          className="flex-1 flex items-center"
+          className="flex-1 flex items-center justify-center relative"
           animate={shake === "player" ? { x: [-6, 6, -5, 5, -3, 0] } : {}}
           transition={{ duration: 0.4 }}
+          style={{
+            background: "linear-gradient(180deg, rgba(239,68,68,0.04) 0%, rgba(239,68,68,0.02) 100%)",
+          }}
         >
+          {/* Slot lane markers (5 slots) */}
+          <div className="absolute inset-0 flex items-center justify-center pointer-events-none opacity-20">
+            <div className="flex gap-3">
+              {Array.from({ length: MAX_BOARD_SIZE }).map((_, i) => (
+                <div key={i} className="w-20 h-24 rounded-xl border border-dashed border-rose-700/60" />
+              ))}
+            </div>
+          </div>
           <BoardRow
             minions={enemy.board}
             isEnemy={true}
@@ -630,61 +661,87 @@ export default function DeckBattle() {
         </motion.div>
       </div>
 
-      {/* ══ DIVIDER: BATTLE LOG + END TURN ══════════════════════════════════════ */}
-      <div
-        className="flex items-stretch gap-3 px-4 py-1.5 border-y"
-        style={{
-          borderColor: "rgba(168,85,247,0.25)",
-          background: "linear-gradient(90deg, rgba(30,10,60,0.7) 0%, rgba(10,10,20,0.85) 50%, rgba(30,10,60,0.7) 100%)",
-        }}
-      >
-        {/* Bolt icon */}
-        <div className="flex items-center flex-shrink-0">
-          <Zap size={14} className="text-pink-500" />
+      {/* ══ FIELD DIVIDER: Battle Log + End Turn ═════════════════════════════════ */}
+      <div className="relative flex items-stretch flex-shrink-0">
+        {/* Glowing center line (Hearthstone/YuGiOh divider) */}
+        <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-px pointer-events-none"
+          style={{ background: "linear-gradient(90deg, transparent 0%, rgba(168,85,247,0.6) 20%, rgba(236,72,153,0.9) 50%, rgba(168,85,247,0.6) 80%, transparent 100%)", boxShadow: "0 0 12px rgba(236,72,153,0.5), 0 0 30px rgba(168,85,247,0.3)" }}
+        />
+        {/* Field zone label left */}
+        <div className="absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none">
+          <span className="text-[8px] text-pink-500/40 font-game tracking-widest rotate-90 inline-block">FIELD</span>
+        </div>
+        {/* Field zone label right */}
+        <div className="absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none">
+          <span className="text-[8px] text-pink-500/40 font-game tracking-widest -rotate-90 inline-block">FIELD</span>
         </div>
 
-        {/* Battle log */}
-        <div className="flex-1 overflow-hidden max-h-20">
-          <BattleLog logs={game.logs} />
-        </div>
+        <div
+          className="flex items-stretch gap-3 px-8 py-1.5 border-y w-full"
+          style={{
+            borderColor: "rgba(168,85,247,0.3)",
+            background: "linear-gradient(90deg, rgba(50,10,80,0.8) 0%, rgba(15,10,30,0.92) 40%, rgba(15,10,30,0.92) 60%, rgba(50,10,80,0.8) 100%)",
+          }}
+        >
+          {/* Bolt icon */}
+          <div className="flex items-center flex-shrink-0">
+            <Zap size={14} className="text-pink-500" />
+          </div>
 
-        {/* Turn info + button */}
-        <div className="flex flex-col items-center justify-center gap-1 flex-shrink-0">
-          <span className="text-[9px] text-zinc-600 font-game tracking-widest">TURN {game.turn}</span>
-          <motion.button
-            onClick={handleEndTurn}
-            disabled={!canEndTurn}
-            whileHover={canEndTurn ? { scale: 1.05 } : {}}
-            whileTap={canEndTurn ? { scale: 0.95 } : {}}
-            className={[
-              "flex items-center gap-1.5 font-game tracking-widest text-sm py-2 px-5 rounded-xl border transition-all duration-200",
-              canEndTurn
-                ? "bg-emerald-700 hover:bg-emerald-600 border-emerald-400 text-white shadow-[0_0_16px_rgba(52,211,153,0.5)]"
-                : "bg-zinc-800/60 border-zinc-600 text-zinc-500 cursor-not-allowed",
-            ].join(" ")}
-          >
-            {game.isEnemyThinking ? (
-              <>
-                <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 0.8, ease: "linear" }}>
-                  <Swords size={13} />
-                </motion.div>
-                THINKING
-              </>
-            ) : (
-              <>END TURN <ChevronRight size={13} /></>
-            )}
-          </motion.button>
+          {/* Battle log */}
+          <div className="flex-1 overflow-hidden max-h-20">
+            <BattleLog logs={game.logs} />
+          </div>
+
+          {/* Turn info + button */}
+          <div className="flex flex-col items-center justify-center gap-1 flex-shrink-0">
+            <span className="text-[9px] text-zinc-600 font-game tracking-widest">TURN {game.turn}</span>
+            <motion.button
+              onClick={handleEndTurn}
+              disabled={!canEndTurn}
+              whileHover={canEndTurn ? { scale: 1.05 } : {}}
+              whileTap={canEndTurn ? { scale: 0.95 } : {}}
+              className={[
+                "flex items-center gap-1.5 font-game tracking-widest text-sm py-2 px-5 rounded-xl border transition-all duration-200",
+                canEndTurn
+                  ? "bg-emerald-700 hover:bg-emerald-600 border-emerald-400 text-white shadow-[0_0_16px_rgba(52,211,153,0.5)]"
+                  : "bg-zinc-800/60 border-zinc-600 text-zinc-500 cursor-not-allowed",
+              ].join(" ")}
+            >
+              {game.isEnemyThinking ? (
+                <>
+                  <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 0.8, ease: "linear" }}>
+                    <Swords size={13} />
+                  </motion.div>
+                  THINKING
+                </>
+              ) : (
+                <>END TURN <ChevronRight size={13} /></>
+              )}
+            </motion.button>
+          </div>
         </div>
       </div>
 
       {/* ══ PLAYER ZONE ═════════════════════════════════════════════════════════ */}
       <div className="flex-1 flex flex-col min-h-0">
-        {/* Player board */}
+        {/* Player board — field zone */}
         <motion.div
-          className="flex-1 flex items-center"
+          className="flex-1 flex items-center justify-center relative"
           animate={shake === "enemy" ? { x: [-6, 6, -5, 5, -3, 0] } : {}}
           transition={{ duration: 0.4 }}
+          style={{
+            background: "linear-gradient(0deg, rgba(168,85,247,0.04) 0%, rgba(168,85,247,0.02) 100%)",
+          }}
         >
+          {/* Slot lane markers (5 slots) */}
+          <div className="absolute inset-0 flex items-center justify-center pointer-events-none opacity-20">
+            <div className="flex gap-3">
+              {Array.from({ length: MAX_BOARD_SIZE }).map((_, i) => (
+                <div key={i} className="w-20 h-24 rounded-xl border border-dashed border-violet-600/60" />
+              ))}
+            </div>
+          </div>
           <BoardRow
             minions={player.board}
             isEnemy={false}
@@ -777,7 +834,7 @@ export default function DeckBattle() {
           )}
           {player.hand.map((card, i) => {
             const cost = MANA_COST[card.tier];
-            const canPlay = game.isPlayerTurn && cost <= player.mana && player.board.length < 7;
+            const canPlay = game.isPlayerTurn && cost <= player.mana && player.board.length < MAX_BOARD_SIZE;
             return (
               <HandCard
                 key={`${card.id}-${i}`}

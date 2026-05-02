@@ -140,7 +140,7 @@ export default function Home() {
           transition={{ delay: 0.5, duration: 0.5 }}
           className="flex flex-col sm:flex-row gap-4 w-full max-w-md"
         >
-          <Link href="/battle" className="flex-1">
+          <Link href="/deck-builder" className="flex-1">
             <motion.button
               data-testid="button-play-battle"
               whileHover={{ scale: 1.03 }}

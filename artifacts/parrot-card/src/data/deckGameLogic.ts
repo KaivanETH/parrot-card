@@ -128,7 +128,9 @@ function createMinion(card: CardData): BoardMinion {
   };
 }
 
-export function createGame(): GameState {
+export const MAX_BOARD_SIZE = 5;
+
+export function createGame(playerDeckIds?: string[]): GameState {
   const heroImages = [
     "/characters/royal-king.png",
     "/characters/skull-lord.png",
@@ -137,10 +139,19 @@ export function createGame(): GameState {
     "/characters/chill-king.png",
   ];
 
+  // Build player deck from provided IDs or random
+  let chosenPlayerDeck: CardData[];
+  if (playerDeckIds && playerDeckIds.length > 0) {
+    const mapped = playerDeckIds.map((id) => ALL_CARDS.find((c) => c.id === id)).filter(Boolean) as CardData[];
+    chosenPlayerDeck = mapped.length > 0 ? mapped : buildDeck();
+  } else {
+    chosenPlayerDeck = buildDeck();
+  }
+
   let player: HeroState = {
     hp: 30, maxHP: 30, armor: 0,
     mana: 1, maxMana: 1,
-    deck: buildDeck(),
+    deck: chosenPlayerDeck,
     hand: [],
     board: [],
     heroImage: heroImages[0],
@@ -219,7 +230,7 @@ export function playCard(state: GameState, cardIdx: number): GameState {
   if (!card) return state;
   const cost = MANA_COST[card.tier];
   if (state.player.mana < cost) return state;
-  if (state.player.board.length >= 7) return state;
+  if (state.player.board.length >= MAX_BOARD_SIZE) return state;
 
   const newHand = state.player.hand.filter((_, i) => i !== cardIdx);
   const minion = createMinion(card);
@@ -369,7 +380,7 @@ export function runEnemyTurn(state: GameState): GameState {
 
   for (const { card } of sortedByManaCost) {
     const cost = MANA_COST[card.tier];
-    if (enemy.mana < cost || enemy.board.length >= 7) break;
+    if (enemy.mana < cost || enemy.board.length >= MAX_BOARD_SIZE) break;
     const minion = createMinion(card);
     enemy = {
       ...enemy,
