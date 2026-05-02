@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "Parrot Card"
+version = "1.0.0"
+id = "artifacts/parrot-card"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 19064
+
+[services.development]
+run = "pnpm --filter @workspace/parrot-card run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/parrot-card", "run", "build" ]
+publicDir = "artifacts/parrot-card/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "19064"
+BASE_PATH = "/"
