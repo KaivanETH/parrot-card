@@ -64,7 +64,7 @@ export interface GameState {
 }
 
 // characterIds that are allowed to attack the enemy hero directly
-const HERO_ATTACKER_IDS = new Set([5, 6, 7]); // The Don, Fish Head, Skull Lord
+export const HERO_ATTACKER_IDS = new Set([5, 6, 7]); // The Don, Fish Head, Skull Lord
 
 function checkDraw(player: HeroState, enemy: HeroState): boolean {
   return (

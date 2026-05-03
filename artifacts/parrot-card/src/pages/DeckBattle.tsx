@@ -3,6 +3,7 @@ import { Link } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
 import { ArrowLeft, Swords, RotateCcw, Trophy, Skull, ChevronRight, Zap, ScrollText, X, ChevronUp, Coins, Timer, ChevronDown, Volume2, VolumeX, Share2 } from "lucide-react";
 import { getHandle, saveHandle, saveResult, getRank, getEntry } from "@/lib/leaderboard";
+import { HERO_ATTACKER_IDS } from "@/data/deckGameLogic";
 import {
   playCardPlay, playAttack, playMinionDeath, playTurnStart, playEnemyTurnStart,
   playHeroHit, playVictory, playDefeat, playTimerUrgent, playDraw,
@@ -178,6 +179,7 @@ const KEYWORD_LABEL: Record<string, { label: string; color: string }> = {
   Taunt: { label: "🛡 TAUNT", color: "text-amber-400" },
   Lifesteal: { label: "♥ LIFESTEAL", color: "text-pink-400" },
   "Divine Shield": { label: "✦ DIVINE SHIELD", color: "text-blue-300" },
+  "Direct Strike": { label: "⚡ DIRECT STRIKE", color: "text-cyan-300" },
 };
 
 // ─── Card Detail Modal ────────────────────────────────────────────────────────
@@ -194,6 +196,7 @@ function CardDetailModal({ card, onClose }: { card: CardData; onClose: () => voi
   if (card.tier === "legendary") {
     keywords.push("Lifesteal");
     if (card.characterId === 4) keywords.push("Divine Shield");
+    if (HERO_ATTACKER_IDS.has(card.characterId)) keywords.push("Direct Strike");
   }
 
   useEffect(() => {
@@ -340,6 +343,7 @@ function MinionToken({
   if (minion.hasTaunt) keywords.push("Taunt");
   if (minion.hasLifesteal) keywords.push("Lifesteal");
   if (minion.isDivineShield) keywords.push("Divine Shield");
+  if (minion.canAttackHero) keywords.push("Direct Strike");
 
   // Deterministic float timing so each minion bobs at a slightly different rate
   const seed = minion.instanceId.charCodeAt(minion.instanceId.length - 1) % 7;
@@ -592,6 +596,9 @@ function HandCard({
           {card.tier === "uncommon" && <p className="text-[6px] text-yellow-300 font-black text-center tracking-tight leading-none">⚡RUSH</p>}
           {card.tier === "rare" && <p className="text-[6px] text-amber-400 font-black text-center tracking-tight leading-none">🛡TAUNT</p>}
           {card.tier === "legendary" && <p className="text-[6px] text-pink-400 font-black text-center tracking-tight leading-none">♥LIFESTEAL</p>}
+          {card.tier === "legendary" && HERO_ATTACKER_IDS.has(card.characterId) && (
+            <p className="text-[6px] text-cyan-300 font-black text-center tracking-tight leading-none">⚡DIRECT STRIKE</p>
+          )}
         </div>
 
         {/* ATK / HP row */}
