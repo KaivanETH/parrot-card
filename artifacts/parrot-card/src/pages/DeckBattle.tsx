@@ -451,8 +451,12 @@ function MinionToken({
       whileTap={!isAttacking && !isHit && onClick ? { scale: 0.92 } : {}}
       transition={{ type: "spring", stiffness: 320, damping: 20 }}
       className={[
-        "relative w-20 h-24 rounded-xl border-2 flex flex-col overflow-hidden transition-shadow duration-150 flex-shrink-0",
-        TIER_BORDER_GLOW[minion.card.tier],
+        "relative w-[62px] h-[76px] sm:w-20 sm:h-24 rounded-xl border-2 flex flex-col overflow-hidden transition-shadow duration-150 flex-shrink-0",
+        minion.hasBurn
+          ? "border-orange-500 shadow-[0_0_22px_rgba(251,146,60,1),0_0_8px_rgba(251,100,20,0.6)]"
+          : minion.poisoned
+          ? "border-green-400 shadow-[0_0_20px_rgba(74,222,128,0.9),0_0_8px_rgba(52,211,153,0.5)]"
+          : TIER_BORDER_GLOW[minion.card.tier],
         isSelected ? "ring-2 ring-cyan-400 ring-offset-1 ring-offset-zinc-950 scale-105" : "",
         isTargetable ? "ring-2 ring-pink-500 ring-offset-1 ring-offset-zinc-950 cursor-pointer shadow-[0_0_20px_rgba(236,72,153,0.8)]" : "",
         asleep ? "opacity-55" : "",
@@ -477,12 +481,30 @@ function MinionToken({
         {minion.hasLifesteal && (
           <div className="absolute inset-0 rounded-xl border border-pink-500/30 pointer-events-none z-10" />
         )}
+        {/* Burn ability fire shimmer */}
+        {minion.hasBurn && (
+          <motion.div
+            className="absolute inset-x-0 bottom-0 pointer-events-none z-10"
+            style={{ height: "55%", background: "linear-gradient(to top, rgba(251,80,10,0.55) 0%, rgba(251,146,60,0.25) 55%, transparent 100%)" }}
+            animate={{ opacity: [0.7, 1, 0.7] }}
+            transition={{ repeat: Infinity, duration: 0.65 }}
+          />
+        )}
+        {minion.hasBurn && (
+          <motion.div
+            className="absolute inset-0 rounded-xl pointer-events-none z-10"
+            animate={{ opacity: [0, 0.18, 0] }}
+            transition={{ repeat: Infinity, duration: 0.5, ease: "easeInOut" }}
+            style={{ background: "rgba(251,146,60,0.25)" }}
+          />
+        )}
         {/* Poisoned shimmer */}
         {minion.poisoned && (
           <motion.div
-            className="absolute inset-0 rounded-xl pointer-events-none bg-green-500/20 border border-green-500/50 z-10"
-            animate={{ opacity: [0.2, 0.5, 0.2] }}
-            transition={{ repeat: Infinity, duration: 1.2 }}
+            className="absolute inset-0 rounded-xl pointer-events-none z-10"
+            style={{ background: "rgba(74,222,128,0.28)", border: "2px solid rgba(74,222,128,0.65)" }}
+            animate={{ opacity: [0.7, 1, 0.7] }}
+            transition={{ repeat: Infinity, duration: 1.1 }}
           />
         )}
 
@@ -492,7 +514,7 @@ function MinionToken({
           animate={!isAttacking && !isHit ? { y: [0, -4, 0] } : { y: 0 }}
           transition={{ duration: floatDuration, repeat: Infinity, ease: "easeInOut", delay: floatDelay, repeatType: "mirror" }}
         >
-          <img src={toSrc(minion.card.image)} alt={minion.card.name} className="h-14 object-contain" />
+          <img src={toSrc(minion.card.image)} alt={minion.card.name} className="h-10 sm:h-14 object-contain" />
         </motion.div>
 
         {/* ATK | Name | HP — fixed height, never expands */}
@@ -517,14 +539,24 @@ function MinionToken({
           </div>
         </div>
 
+        {/* Burn ability fire badge */}
+        {minion.hasBurn && (
+          <motion.div
+            className="absolute top-0.5 left-0.5 bg-orange-950/95 border border-orange-400/80 rounded-full w-5 h-5 flex items-center justify-center z-20 shadow-[0_0_8px_rgba(251,146,60,0.9)]"
+            animate={{ scale: [1, 1.18, 1] }}
+            transition={{ repeat: Infinity, duration: 0.6 }}
+          >
+            <span className="text-[10px] leading-none">🔥</span>
+          </motion.div>
+        )}
         {/* Poisoned skull badge */}
         {minion.poisoned && (
           <motion.div
-            className="absolute top-0.5 right-0.5 bg-green-900/90 border border-green-500/60 rounded-full w-4 h-4 flex items-center justify-center z-20"
-            animate={{ scale: [1, 1.15, 1] }}
-            transition={{ repeat: Infinity, duration: 1 }}
+            className="absolute top-0.5 right-0.5 bg-green-950/95 border border-green-400/80 rounded-full w-5 h-5 flex items-center justify-center z-20 shadow-[0_0_8px_rgba(74,222,128,0.9)]"
+            animate={{ scale: [1, 1.2, 1] }}
+            transition={{ repeat: Infinity, duration: 0.85 }}
           >
-            <span className="text-[8px] leading-none">☠</span>
+            <span className="text-[10px] leading-none">☠</span>
           </motion.div>
         )}
         {/* Sleep "zzz" badge */}
@@ -566,14 +598,14 @@ function BoardRow({
   onDetail?: (card: CardData) => void;
 }) {
   return (
-    <div className="flex items-center justify-center gap-2.5 px-4">
+    <div className="flex items-center justify-center gap-1 sm:gap-2.5 px-2 sm:px-4">
       {Array.from({ length: MAX_BOARD_SIZE }).map((_, i) => {
         const m = minions[i];
         if (!m) {
           return (
             <div
               key={`empty-${i}`}
-              className="w-20 h-24 rounded-xl flex-shrink-0 flex items-center justify-center"
+              className="w-[62px] h-[76px] sm:w-20 sm:h-24 rounded-xl flex-shrink-0 flex items-center justify-center"
               style={{
                 background: isEnemy
                   ? "linear-gradient(145deg, rgba(239,68,68,0.07) 0%, rgba(120,20,20,0.05) 100%)"

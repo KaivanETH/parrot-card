@@ -1,16 +1,11 @@
 import { useState, useEffect } from "react";
 import { Link } from "wouter";
 import { motion } from "framer-motion";
-import { ArrowLeft, Zap, Coins, Trophy, Swords, Skull, TrendingUp, Star, User } from "lucide-react";
+import { ArrowLeft, Zap, Coins, Trophy, Swords, Skull, TrendingUp, Star, User, Lock } from "lucide-react";
 import { getHandle, subscribeLeaderboard, LeaderboardEntry } from "@/lib/leaderboard";
 
 // ── Level system ──────────────────────────────────────────────────────────────
-function getPlayerLevel(totalScore: number): {
-  level: number;
-  current: number;
-  needed: number;
-  cumulative: number;
-} {
+function getPlayerLevel(totalScore: number): { level: number; current: number; needed: number } {
   let level = 1;
   let xpForNext = 100;
   let cumulative = 0;
@@ -19,7 +14,7 @@ function getPlayerLevel(totalScore: number): {
     level++;
     xpForNext += 50 * level;
   }
-  return { level, current: totalScore - cumulative, needed: xpForNext, cumulative };
+  return { level, current: totalScore - cumulative, needed: xpForNext };
 }
 
 const LEVEL_TITLES: Record<number, string> = {
@@ -28,7 +23,7 @@ const LEVEL_TITLES: Record<number, string> = {
   9: "Veteran", 10: "Champion", 11: "Elite", 12: "Master",
   13: "Grandmaster", 14: "Legend", 15: "Parrot King",
 };
-function getLevelTitle(level: number): string {
+function getLevelTitle(level: number) {
   if (level >= 15) return "Parrot King";
   return LEVEL_TITLES[level] ?? `Level ${level}`;
 }
@@ -47,32 +42,153 @@ function getLevelColor(level: number): [string, string] {
   return ["#a1a1aa", "rgba(161,161,170,0.15)"];
 }
 
+// ── Achievements ──────────────────────────────────────────────────────────────
+interface Achievement {
+  id: string;
+  emoji: string;
+  label: string;
+  desc: string;
+  unlocked: boolean;
+  color: string;
+}
+
+function getAchievements(entry: LeaderboardEntry | null, level: number): Achievement[] {
+  const wins = entry?.wins ?? 0;
+  const losses = entry?.losses ?? 0;
+  const gamesPlayed = entry?.gamesPlayed ?? 0;
+  const squadBalance = entry?.squadBalance ?? 0;
+  const winRate = wins + losses >= 10 ? Math.round((wins / (wins + losses)) * 100) : 0;
+
+  return [
+    {
+      id: "first_game", emoji: "🐣", label: "First Steps",
+      desc: "Play your first battle",
+      unlocked: gamesPlayed >= 1, color: "#a78bfa",
+    },
+    {
+      id: "first_win", emoji: "🏆", label: "First Victory",
+      desc: "Win your first battle",
+      unlocked: wins >= 1, color: "#facc15",
+    },
+    {
+      id: "5_wins", emoji: "🔥", label: "On Fire",
+      desc: "Win 5 battles",
+      unlocked: wins >= 5, color: "#f97316",
+    },
+    {
+      id: "10_games", emoji: "⚔️", label: "Battle Hardened",
+      desc: "Play 10 battles",
+      unlocked: gamesPlayed >= 10, color: "#60a5fa",
+    },
+    {
+      id: "sharpshooter", emoji: "🎯", label: "Sharpshooter",
+      desc: "60%+ win rate (min 10 games)",
+      unlocked: winRate >= 60 && gamesPlayed >= 10, color: "#34d399",
+    },
+    {
+      id: "25_wins", emoji: "👑", label: "Dominator",
+      desc: "Win 25 battles",
+      unlocked: wins >= 25, color: "#facc15",
+    },
+    {
+      id: "squad_rich", emoji: "💰", label: "Squad Rich",
+      desc: "Earn 100 $Squad tokens",
+      unlocked: squadBalance >= 100, color: "#ec4899",
+    },
+    {
+      id: "50_games", emoji: "⚡", label: "Relentless",
+      desc: "Play 50 battles",
+      unlocked: gamesPlayed >= 50, color: "#a78bfa",
+    },
+    {
+      id: "lose_veteran", emoji: "💀", label: "Never Quit",
+      desc: "Suffer 10 losses",
+      unlocked: losses >= 10, color: "#f87171",
+    },
+    {
+      id: "50_wins", emoji: "⭐", label: "Legend",
+      desc: "Win 50 battles",
+      unlocked: wins >= 50, color: "#f59e0b",
+    },
+    {
+      id: "level_10", emoji: "🌟", label: "Parrot King",
+      desc: "Reach level 10",
+      unlocked: level >= 10, color: "#facc15",
+    },
+    {
+      id: "perfect", emoji: "🦜", label: "Flawless",
+      desc: "80%+ win rate (min 20 games)",
+      unlocked: wins + losses >= 20 && Math.round((wins / (wins + losses)) * 100) >= 80, color: "#ec4899",
+    },
+  ];
+}
+
 // ── Stat card ─────────────────────────────────────────────────────────────────
 function StatCard({
   icon, label, value, accent, delay = 0,
 }: {
-  icon: React.ReactNode;
-  label: string;
-  value: string | number;
-  accent: string;
-  delay?: number;
+  icon: React.ReactNode; label: string; value: string | number; accent: string; delay?: number;
 }) {
   return (
     <motion.div
       initial={{ opacity: 0, y: 16 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ delay, type: "spring", stiffness: 200 }}
-      className="rounded-2xl border p-4 flex flex-col gap-2"
-      style={{
-        borderColor: `${accent}40`,
-        background: `linear-gradient(135deg, ${accent}0d 0%, rgba(10,5,25,0.85) 100%)`,
-      }}
+      className="rounded-2xl border p-3 sm:p-4 flex flex-col gap-1.5"
+      style={{ borderColor: `${accent}40`, background: `linear-gradient(135deg, ${accent}0d 0%, rgba(10,5,25,0.85) 100%)` }}
     >
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-1.5">
         <span style={{ color: accent }}>{icon}</span>
-        <span className="text-[10px] font-game tracking-widest text-zinc-500 uppercase">{label}</span>
+        <span className="text-[9px] sm:text-[10px] font-game tracking-widest text-zinc-500 uppercase">{label}</span>
       </div>
-      <p className="text-2xl font-black font-game leading-none" style={{ color: accent }}>{value}</p>
+      <p className="text-xl sm:text-2xl font-black font-game leading-none" style={{ color: accent }}>{value}</p>
+    </motion.div>
+  );
+}
+
+// ── Achievement badge ─────────────────────────────────────────────────────────
+function AchievementBadge({ achievement, delay }: { achievement: Achievement; delay: number }) {
+  return (
+    <motion.div
+      initial={{ opacity: 0, scale: 0.8 }}
+      animate={{ opacity: 1, scale: 1 }}
+      transition={{ delay, type: "spring", stiffness: 260 }}
+      className="relative flex flex-col items-center gap-1 p-2 sm:p-3 rounded-xl border transition-all"
+      style={{
+        borderColor: achievement.unlocked ? `${achievement.color}50` : "rgba(63,63,70,0.5)",
+        background: achievement.unlocked
+          ? `linear-gradient(135deg, ${achievement.color}15 0%, rgba(10,5,25,0.9) 100%)`
+          : "rgba(10,5,25,0.5)",
+        opacity: achievement.unlocked ? 1 : 0.45,
+      }}
+      title={achievement.desc}
+    >
+      {/* Locked overlay */}
+      {!achievement.unlocked && (
+        <div className="absolute inset-0 flex items-center justify-center rounded-xl z-10">
+          <Lock size={14} className="text-zinc-600" />
+        </div>
+      )}
+
+      {/* Glow ring when unlocked */}
+      {achievement.unlocked && (
+        <motion.div
+          className="absolute inset-0 rounded-xl pointer-events-none"
+          animate={{ opacity: [0, 0.4, 0] }}
+          transition={{ repeat: Infinity, duration: 2.5, ease: "easeInOut" }}
+          style={{ boxShadow: `inset 0 0 12px ${achievement.color}40` }}
+        />
+      )}
+
+      <span className={`text-xl sm:text-2xl leading-none ${!achievement.unlocked ? "grayscale" : ""}`}>
+        {achievement.emoji}
+      </span>
+      <span
+        className="text-[8px] sm:text-[9px] font-game tracking-wide text-center leading-tight"
+        style={{ color: achievement.unlocked ? achievement.color : "#52525b" }}
+      >
+        {achievement.label}
+      </span>
     </motion.div>
   );
 }
@@ -89,13 +205,9 @@ export default function Profile() {
     const unsub = subscribeLeaderboard((entries, isLoading) => {
       setLoading(isLoading);
       if (!isLoading) {
-        const found = entries.find(
-          (e) => e.handle.toLowerCase() === handle.toLowerCase()
-        );
+        const found = entries.find(e => e.handle.toLowerCase() === handle.toLowerCase());
         setEntry(found ?? null);
-        const idx = entries.findIndex(
-          (e) => e.handle.toLowerCase() === handle.toLowerCase()
-        );
+        const idx = entries.findIndex(e => e.handle.toLowerCase() === handle.toLowerCase());
         setRank(idx >= 0 ? idx + 1 : -1);
       }
     });
@@ -108,9 +220,9 @@ export default function Profile() {
         className="min-h-screen flex flex-col items-center justify-center gap-6 p-8"
         style={{ background: "radial-gradient(ellipse at center, rgba(80,20,140,0.25) 0%, hsl(260 25% 6%) 70%)" }}
       >
-        <User size={64} className="text-zinc-600" />
+        <User size={56} className="text-zinc-600" />
         <div className="text-center">
-          <h2 className="font-game text-3xl text-zinc-300 mb-2">No Profile Yet</h2>
+          <h2 className="font-game text-2xl sm:text-3xl text-zinc-300 mb-2">No Profile Yet</h2>
           <p className="text-zinc-500 text-sm">Play a battle and set your X handle to create your profile.</p>
         </div>
         <Link href="/battle">
@@ -135,6 +247,8 @@ export default function Profile() {
   const [levelAccent, levelGlow] = getLevelColor(level);
   const progressPct = needed > 0 ? Math.min(100, (current / needed) * 100) : 100;
   const initial = handle.replace(/^@/, "").charAt(0).toUpperCase();
+  const achievements = getAchievements(entry, level);
+  const unlockedCount = achievements.filter(a => a.unlocked).length;
 
   return (
     <div
@@ -142,69 +256,54 @@ export default function Profile() {
       style={{ background: "radial-gradient(ellipse at 50% 0%, rgba(80,20,140,0.3) 0%, hsl(260 25% 6%) 60%)" }}
     >
       {/* Nav */}
-      <div className="flex items-center justify-between px-6 py-4 border-b border-zinc-800/60">
+      <div className="flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 border-b border-zinc-800/60">
         <Link href="/">
           <motion.button
             whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}
-            className="flex items-center gap-2 text-zinc-400 hover:text-white transition-colors text-sm font-game tracking-widest"
+            className="flex items-center gap-1.5 text-zinc-400 hover:text-white transition-colors text-xs sm:text-sm font-game tracking-widest"
           >
-            <ArrowLeft size={16} /> HOME
+            <ArrowLeft size={14} /> HOME
           </motion.button>
         </Link>
-        <span className="font-game tracking-[0.25em] text-zinc-500 text-xs">PLAYER PROFILE</span>
+        <span className="font-game tracking-[0.2em] text-zinc-500 text-[10px] sm:text-xs">PLAYER PROFILE</span>
         <Link href="/leaderboard">
           <motion.button
             whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}
-            className="flex items-center gap-1.5 text-yellow-400 hover:text-yellow-300 text-xs font-game tracking-widest transition-colors"
+            className="flex items-center gap-1 text-yellow-400 hover:text-yellow-300 text-[10px] sm:text-xs font-game tracking-widest transition-colors"
           >
-            <Trophy size={13} /> RANKS
+            <Trophy size={12} /> RANKS
           </motion.button>
         </Link>
       </div>
 
-      <div className="flex-1 flex flex-col items-center px-4 py-8 gap-6 max-w-lg mx-auto w-full">
+      <div className="flex-1 flex flex-col items-center px-3 sm:px-4 py-6 sm:py-8 gap-5 sm:gap-6 max-w-lg mx-auto w-full">
 
         {/* Avatar + identity */}
         <motion.div
           initial={{ opacity: 0, scale: 0.85 }}
           animate={{ opacity: 1, scale: 1 }}
           transition={{ type: "spring", stiffness: 180 }}
-          className="flex flex-col items-center gap-4"
+          className="flex flex-col items-center gap-3"
         >
-          {/* Avatar circle */}
           <div
-            className="relative w-24 h-24 rounded-full flex items-center justify-center border-4 shadow-lg"
-            style={{
-              borderColor: levelAccent,
-              background: levelGlow,
-              boxShadow: `0 0 28px ${levelAccent}60`,
-            }}
+            className="relative w-20 h-20 sm:w-24 sm:h-24 rounded-full flex items-center justify-center border-4 shadow-lg"
+            style={{ borderColor: levelAccent, background: levelGlow, boxShadow: `0 0 28px ${levelAccent}60` }}
           >
-            <span className="font-game text-4xl font-black" style={{ color: levelAccent }}>{initial}</span>
-
-            {/* Level badge */}
+            <span className="font-game text-3xl sm:text-4xl font-black" style={{ color: levelAccent }}>{initial}</span>
             <div
-              className="absolute -bottom-2 -right-2 w-8 h-8 rounded-full flex items-center justify-center border-2"
-              style={{
-                background: "hsl(260 25% 8%)",
-                borderColor: levelAccent,
-              }}
+              className="absolute -bottom-2 -right-2 w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center border-2"
+              style={{ background: "hsl(260 25% 8%)", borderColor: levelAccent }}
             >
-              <Star size={12} style={{ color: levelAccent }} fill={levelAccent} />
+              <Star size={11} style={{ color: levelAccent }} fill={levelAccent} />
             </div>
           </div>
-
           <div className="text-center">
-            <h1 className="font-game text-3xl tracking-widest" style={{ color: levelAccent, textShadow: `0 0 20px ${levelAccent}80` }}>
+            <h1 className="font-game text-2xl sm:text-3xl tracking-widest" style={{ color: levelAccent, textShadow: `0 0 20px ${levelAccent}80` }}>
               {handle}
             </h1>
-            <p className="text-zinc-400 text-sm mt-0.5 font-game tracking-widest">
-              {getLevelTitle(level)}
-            </p>
+            <p className="text-zinc-400 text-xs sm:text-sm mt-0.5 font-game tracking-widest">{getLevelTitle(level)}</p>
             {rank > 0 && (
-              <p className="text-yellow-400 text-xs mt-1 font-game">
-                🏆 Global Rank #{rank}
-              </p>
+              <p className="text-yellow-400 text-[10px] sm:text-xs mt-1 font-game">🏆 Global Rank #{rank}</p>
             )}
           </div>
         </motion.div>
@@ -214,25 +313,18 @@ export default function Profile() {
           initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.2, type: "spring", stiffness: 200 }}
-          className="w-full rounded-2xl border p-5"
-          style={{
-            borderColor: `${levelAccent}40`,
-            background: "rgba(10,5,25,0.7)",
-          }}
+          className="w-full rounded-2xl border p-4 sm:p-5"
+          style={{ borderColor: `${levelAccent}40`, background: "rgba(10,5,25,0.7)" }}
         >
-          <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center justify-between mb-2.5">
             <div className="flex items-center gap-2">
-              <Zap size={16} style={{ color: levelAccent }} />
-              <span className="font-game tracking-widest text-xs text-zinc-400">LEVEL</span>
+              <Zap size={15} style={{ color: levelAccent }} />
+              <span className="font-game tracking-widest text-[10px] text-zinc-400">LEVEL</span>
             </div>
-            <span className="font-game text-2xl font-black" style={{ color: levelAccent }}>
-              {level}
-            </span>
+            <span className="font-game text-xl sm:text-2xl font-black" style={{ color: levelAccent }}>{level}</span>
           </div>
-
-          {/* XP progress bar */}
           <div
-            className="relative h-3 rounded-full overflow-hidden mb-2"
+            className="relative h-2.5 sm:h-3 rounded-full overflow-hidden mb-2"
             style={{ background: "rgba(30,20,50,0.8)", border: "1px solid rgba(255,255,255,0.08)" }}
           >
             <motion.div
@@ -240,37 +332,32 @@ export default function Profile() {
               initial={{ width: 0 }}
               animate={{ width: `${progressPct}%` }}
               transition={{ delay: 0.5, duration: 1, ease: "easeOut" }}
-              style={{
-                background: `linear-gradient(90deg, ${levelAccent}99, ${levelAccent})`,
-                boxShadow: `0 0 10px ${levelAccent}80`,
-              }}
+              style={{ background: `linear-gradient(90deg, ${levelAccent}99, ${levelAccent})`, boxShadow: `0 0 10px ${levelAccent}80` }}
             />
           </div>
           <div className="flex justify-between">
-            <span className="text-[10px] text-zinc-500 font-game">{current} / {needed} XP</span>
-            <span className="text-[10px] font-game" style={{ color: levelAccent }}>
-              {loading ? "..." : `${totalScore} total XP`}
-            </span>
+            <span className="text-[9px] text-zinc-500 font-game">{current} / {needed} XP</span>
+            <span className="text-[9px] font-game" style={{ color: levelAccent }}>{loading ? "..." : `${totalScore} total XP`}</span>
           </div>
         </motion.div>
 
         {/* Stats grid */}
         {loading ? (
-          <div className="flex flex-col items-center gap-3 py-8">
+          <div className="flex flex-col items-center gap-3 py-6">
             <motion.div
               animate={{ rotate: 360 }}
               transition={{ repeat: Infinity, duration: 1, ease: "linear" }}
-              className="w-8 h-8 rounded-full border-2 border-pink-500 border-t-transparent"
+              className="w-7 h-7 rounded-full border-2 border-pink-500 border-t-transparent"
             />
-            <p className="text-zinc-500 font-game text-xs tracking-widest">LOADING STATS...</p>
+            <p className="text-zinc-500 font-game text-[10px] tracking-widest">LOADING STATS...</p>
           </div>
         ) : (
           <>
-            <div className="grid grid-cols-2 gap-3 w-full">
-              <StatCard icon={<Coins size={16} />} label="$Squad Balance" value={squadBalance.toLocaleString()} accent="#ec4899" delay={0.3} />
-              <StatCard icon={<Swords size={16} />} label="Games Played" value={gamesPlayed} accent="#60a5fa" delay={0.35} />
-              <StatCard icon={<Trophy size={16} />} label="Wins" value={wins} accent="#facc15" delay={0.4} />
-              <StatCard icon={<Skull size={16} />} label="Losses" value={losses} accent="#f87171" delay={0.45} />
+            <div className="grid grid-cols-2 gap-2.5 sm:gap-3 w-full">
+              <StatCard icon={<Coins size={14} />} label="$Squad Balance" value={squadBalance.toLocaleString()} accent="#ec4899" delay={0.3} />
+              <StatCard icon={<Swords size={14} />} label="Games Played" value={gamesPlayed} accent="#60a5fa" delay={0.35} />
+              <StatCard icon={<Trophy size={14} />} label="Wins" value={wins} accent="#facc15" delay={0.4} />
+              <StatCard icon={<Skull size={14} />} label="Losses" value={losses} accent="#f87171" delay={0.45} />
             </div>
 
             {/* Win rate */}
@@ -278,26 +365,23 @@ export default function Profile() {
               initial={{ opacity: 0, y: 16 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.5, type: "spring", stiffness: 200 }}
-              className="w-full rounded-2xl border p-5"
+              className="w-full rounded-2xl border p-4 sm:p-5"
               style={{
                 borderColor: winRate >= 50 ? "rgba(52,211,153,0.4)" : "rgba(248,113,113,0.3)",
                 background: "rgba(10,5,25,0.7)",
               }}
             >
-              <div className="flex items-center justify-between mb-3">
+              <div className="flex items-center justify-between mb-2.5">
                 <div className="flex items-center gap-2">
-                  <TrendingUp size={16} className={winRate >= 50 ? "text-emerald-400" : "text-rose-400"} />
-                  <span className="font-game tracking-widest text-xs text-zinc-400">WIN RATE</span>
+                  <TrendingUp size={15} className={winRate >= 50 ? "text-emerald-400" : "text-rose-400"} />
+                  <span className="font-game tracking-widest text-[10px] text-zinc-400">WIN RATE</span>
                 </div>
-                <span
-                  className="font-game text-3xl font-black"
-                  style={{ color: winRate >= 50 ? "#34d399" : "#f87171" }}
-                >
+                <span className="font-game text-2xl sm:text-3xl font-black" style={{ color: winRate >= 50 ? "#34d399" : "#f87171" }}>
                   {winRate}%
                 </span>
               </div>
               <div
-                className="relative h-3 rounded-full overflow-hidden mb-2"
+                className="relative h-2.5 sm:h-3 rounded-full overflow-hidden mb-2"
                 style={{ background: "rgba(30,20,50,0.8)", border: "1px solid rgba(255,255,255,0.08)" }}
               >
                 <motion.div
@@ -314,8 +398,31 @@ export default function Profile() {
                 />
               </div>
               <div className="flex justify-between">
-                <span className="text-[10px] text-zinc-500 font-game">{wins}W — {losses}L</span>
-                <span className="text-[10px] text-zinc-500 font-game">{gamesPlayed} games total</span>
+                <span className="text-[9px] text-zinc-500 font-game">{wins}W — {losses}L</span>
+                <span className="text-[9px] text-zinc-500 font-game">{gamesPlayed} games total</span>
+              </div>
+            </motion.div>
+
+            {/* Achievements */}
+            <motion.div
+              initial={{ opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.6, type: "spring", stiffness: 200 }}
+              className="w-full"
+            >
+              <div className="flex items-center justify-between mb-3">
+                <h2 className="font-game tracking-widest text-xs sm:text-sm text-zinc-400">ACHIEVEMENTS</h2>
+                <span className="font-game text-[10px] text-zinc-500">
+                  {unlockedCount} / {achievements.length}
+                  <span className="ml-1" style={{ color: unlockedCount === achievements.length ? "#facc15" : "#52525b" }}>
+                    {unlockedCount === achievements.length ? "★ ALL UNLOCKED" : ""}
+                  </span>
+                </span>
+              </div>
+              <div className="grid grid-cols-4 gap-1.5 sm:gap-2">
+                {achievements.map((a, i) => (
+                  <AchievementBadge key={a.id} achievement={a} delay={0.65 + i * 0.04} />
+                ))}
               </div>
             </motion.div>
           </>
@@ -325,13 +432,13 @@ export default function Profile() {
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
-          transition={{ delay: 0.7 }}
-          className="flex gap-3 w-full"
+          transition={{ delay: 0.8 }}
+          className="flex gap-2.5 sm:gap-3 w-full pb-4"
         >
           <Link href="/battle" className="flex-1">
             <motion.button
               whileHover={{ scale: 1.04 }} whileTap={{ scale: 0.96 }}
-              className="w-full font-game tracking-widest bg-pink-600 hover:bg-pink-500 text-white py-3 rounded-xl text-base shadow-[0_0_18px_rgba(236,72,153,0.4)] transition-colors"
+              className="w-full font-game tracking-widest bg-pink-600 hover:bg-pink-500 text-white py-3 rounded-xl text-sm sm:text-base shadow-[0_0_18px_rgba(236,72,153,0.4)] transition-colors"
             >
               PLAY BATTLE
             </motion.button>
@@ -339,7 +446,7 @@ export default function Profile() {
           <Link href="/leaderboard" className="flex-1">
             <motion.button
               whileHover={{ scale: 1.04 }} whileTap={{ scale: 0.96 }}
-              className="w-full font-game tracking-widest bg-zinc-800 border border-zinc-600 hover:border-yellow-500 text-zinc-300 hover:text-yellow-400 py-3 rounded-xl text-base transition-colors"
+              className="w-full font-game tracking-widest bg-zinc-800 border border-zinc-600 hover:border-yellow-500 text-zinc-300 hover:text-yellow-400 py-3 rounded-xl text-sm sm:text-base transition-colors"
             >
               LEADERBOARD
             </motion.button>
