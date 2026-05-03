@@ -534,7 +534,7 @@ function FlyingEnemyCard({ card }: { card: import("@/data/cards").CardData }) {
 }
 
 // ─── Game Over Screen ─────────────────────────────────────────────────────────
-const TURN_SECONDS = 30;
+const TURN_SECONDS = 15;
 
 function GameOverScreen({ game, onReset, timeBonus }: { game: GameState; onReset: () => void; timeBonus: number }) {
   const won = game.winner === "player";
@@ -736,6 +736,7 @@ export default function DeckBattle() {
   const timeBonusRef = useRef(0);
   const [muted, setMutedState] = useState(false);
   const audioInitRef = useRef(false);
+  const [turnAnnounce, setTurnAnnounce] = useState<{ turn: number; isPlayer: boolean } | null>(null);
 
   const enemyCancelRef = useRef(false);
 
@@ -779,6 +780,14 @@ export default function DeckBattle() {
       else playDefeat();
     }
   }, [game.phase]);
+
+  // Turn announcement banner — fires on every turn change
+  useEffect(() => {
+    if (game.phase !== "battle") return;
+    setTurnAnnounce({ turn: game.turn, isPlayer: game.isPlayerTurn });
+    const t = setTimeout(() => setTurnAnnounce(null), 1400);
+    return () => clearTimeout(t);
+  }, [game.turn, game.isPlayerTurn]);
 
   // ── Turn countdown timer ──────────────────────────────────────────────────
   // Reset timer whenever it becomes the player's turn
@@ -982,22 +991,111 @@ export default function DeckBattle() {
 
   return (
     <div
-      className="h-screen flex flex-col overflow-hidden select-none"
-      style={{
-        background: [
-          "radial-gradient(ellipse at 50% 0%, rgba(239,68,68,0.12) 0%, transparent 45%)",
-          "radial-gradient(ellipse at 50% 100%, rgba(168,85,247,0.12) 0%, transparent 45%)",
-          "hsl(260 25% 6%)",
-        ].join(", "),
-      }}
+      className="h-screen flex flex-col overflow-hidden select-none relative"
+      style={{ background: "hsl(260 25% 6%)" }}
     >
+      {/* Board background image — 10K Squad art, desaturated + dark overlay */}
+      <div
+        className="absolute inset-0 pointer-events-none z-0"
+        style={{
+          backgroundImage: "url('/board-bg.png')",
+          backgroundSize: "cover",
+          backgroundPosition: "center",
+          filter: "saturate(0.2) brightness(0.11) blur(3px)",
+          transform: "scale(1.04)",
+        }}
+      />
+      {/* Vignette */}
+      <div className="absolute inset-0 pointer-events-none z-0"
+        style={{ background: "radial-gradient(ellipse at 50% 50%, transparent 30%, rgba(0,0,0,0.7) 100%)" }}
+      />
+      {/* ══ TURN ANNOUNCEMENT OVERLAY ══════════════════════════════════════════ */}
+      <AnimatePresence>
+        {turnAnnounce && (
+          <motion.div
+            key={`turn-${turnAnnounce.turn}-${turnAnnounce.isPlayer}`}
+            initial={{ opacity: 0, scale: 0.75, y: -16 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 1.1, y: 10 }}
+            transition={{ duration: 0.35, ease: "backOut" }}
+            className="absolute inset-0 flex items-center justify-center pointer-events-none z-50"
+          >
+            <div className={[
+              "flex flex-col items-center gap-1 px-12 py-5 rounded-2xl border backdrop-blur-sm",
+              turnAnnounce.isPlayer
+                ? "bg-violet-950/80 border-violet-400/60 shadow-[0_0_40px_rgba(139,92,246,0.5)]"
+                : "bg-rose-950/80 border-rose-500/60 shadow-[0_0_40px_rgba(239,68,68,0.4)]",
+            ].join(" ")}>
+              <span className={[
+                "font-game tracking-[0.3em] text-xs uppercase",
+                turnAnnounce.isPlayer ? "text-violet-300" : "text-rose-400",
+              ].join(" ")}>
+                {turnAnnounce.isPlayer ? "Your Turn" : "Enemy Turn"}
+              </span>
+              <span className={[
+                "font-game text-4xl font-bold tracking-widest",
+                turnAnnounce.isPlayer ? "text-white" : "text-rose-200",
+              ].join(" ")}>
+                TURN {turnAnnounce.turn}
+              </span>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* ══ FLOATING TIMER (top-center) ════════════════════════════════════════ */}
+      <AnimatePresence>
+        {game.isPlayerTurn && !game.isEnemyThinking && game.phase === "battle" && (() => {
+          const pct = turnTimeLeft / TURN_SECONDS;
+          const urgent = turnTimeLeft <= 5;
+          const critical = turnTimeLeft <= 3;
+          const barColor = critical ? "rgba(239,68,68,1)" : urgent ? "rgba(251,146,60,1)" : "rgba(52,211,153,1)";
+          const glowColor = critical ? "rgba(239,68,68,0.8)" : urgent ? "rgba(251,146,60,0.6)" : "rgba(52,211,153,0.4)";
+          return (
+            <motion.div
+              key="float-timer"
+              initial={{ opacity: 0, y: -20 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -20 }}
+              className="absolute top-3 left-1/2 -translate-x-1/2 z-40 flex items-center gap-2.5 px-4 py-2 rounded-full border backdrop-blur-sm pointer-events-none"
+              style={{
+                background: "rgba(10,5,20,0.85)",
+                borderColor: barColor,
+                boxShadow: `0 0 14px ${glowColor}`,
+              }}
+            >
+              <motion.div animate={critical ? { scale: [1, 1.3, 1] } : {}} transition={{ repeat: Infinity, duration: 0.5 }}>
+                <Timer size={12} style={{ color: barColor }} />
+              </motion.div>
+              <div className="relative w-28 h-2 rounded-full overflow-hidden bg-zinc-800">
+                <motion.div
+                  className="absolute left-0 top-0 h-full rounded-full"
+                  style={{ background: barColor, boxShadow: `0 0 6px ${glowColor}` }}
+                  animate={{ width: `${pct * 100}%` }}
+                  transition={{ duration: 0.9, ease: "linear" }}
+                />
+              </div>
+              <motion.span
+                key={turnTimeLeft}
+                initial={{ opacity: 0, y: -3 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="font-game tabular-nums text-xs w-4 text-right"
+                style={{ color: barColor }}
+              >
+                {turnTimeLeft}
+              </motion.span>
+            </motion.div>
+          );
+        })()}
+      </AnimatePresence>
+
       {/* ══ FLYING CARD OVERLAY ════════════════════════════════════════════════ */}
       <AnimatePresence>
         {flyingCard && <FlyingEnemyCard key="flying" card={flyingCard} />}
       </AnimatePresence>
 
       {/* ══ ENEMY ZONE ══════════════════════════════════════════════════════════ */}
-      <div className="flex-1 flex flex-col min-h-0">
+      <div className="flex-1 flex flex-col min-h-0 relative z-10">
         {/* Enemy top strip */}
         <div className="flex items-center justify-between px-4 pt-2 pb-1 gap-2">
           {/* Hero portrait */}
@@ -1049,11 +1147,20 @@ export default function DeckBattle() {
             background: "linear-gradient(180deg, rgba(239,68,68,0.04) 0%, rgba(239,68,68,0.02) 100%)",
           }}
         >
-          {/* Slot lane markers (5 slots) */}
-          <div className="absolute inset-0 flex items-center justify-center pointer-events-none opacity-20">
-            <div className="flex gap-3">
+          {/* Yu-Gi-Oh-style card zones — enemy side (red) */}
+          <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+            <div className="flex gap-2.5">
               {Array.from({ length: MAX_BOARD_SIZE }).map((_, i) => (
-                <div key={i} className="w-20 h-24 rounded-xl border border-dashed border-rose-700/60" />
+                <div key={i}
+                  className="w-[78px] h-[104px] rounded-lg flex items-center justify-center"
+                  style={{
+                    background: "linear-gradient(145deg, rgba(239,68,68,0.07) 0%, rgba(120,20,20,0.05) 100%)",
+                    border: "1px solid rgba(239,68,68,0.22)",
+                    boxShadow: "inset 0 0 12px rgba(239,68,68,0.06)",
+                  }}
+                >
+                  <div className="w-6 h-6 rounded-full border border-rose-800/40 opacity-30" />
+                </div>
               ))}
             </div>
           </div>
@@ -1069,7 +1176,7 @@ export default function DeckBattle() {
       </div>
 
       {/* ══ FIELD DIVIDER: Battle Log + End Turn ═════════════════════════════════ */}
-      <div className="relative flex items-stretch flex-shrink-0">
+      <div className="relative flex items-stretch flex-shrink-0 z-10">
         {/* Glowing center line (Hearthstone/YuGiOh divider) */}
         <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-px pointer-events-none"
           style={{ background: "linear-gradient(90deg, transparent 0%, rgba(168,85,247,0.6) 20%, rgba(236,72,153,0.9) 50%, rgba(168,85,247,0.6) 80%, transparent 100%)", boxShadow: "0 0 12px rgba(236,72,153,0.5), 0 0 30px rgba(168,85,247,0.3)" }}
@@ -1105,53 +1212,6 @@ export default function DeckBattle() {
               </motion.div>
             )}
           </AnimatePresence>
-
-          {/* Turn counter */}
-          <span className="text-[9px] text-zinc-600 font-game tracking-widest flex-shrink-0">TURN {game.turn}</span>
-
-          {/* Turn timer */}
-          {game.isPlayerTurn && !game.isEnemyThinking && (() => {
-            const pct = turnTimeLeft / TURN_SECONDS;
-            const urgent = turnTimeLeft <= 8;
-            const critical = turnTimeLeft <= 4;
-            const barColor = critical
-              ? "rgba(239,68,68,1)"
-              : urgent
-              ? "rgba(251,146,60,1)"
-              : "rgba(52,211,153,1)";
-            const glowColor = critical
-              ? "rgba(239,68,68,0.7)"
-              : urgent
-              ? "rgba(251,146,60,0.5)"
-              : "rgba(52,211,153,0.3)";
-            return (
-              <div className="flex items-center gap-1.5 flex-shrink-0">
-                <motion.div
-                  animate={critical ? { scale: [1, 1.2, 1] } : {}}
-                  transition={{ repeat: Infinity, duration: 0.5 }}
-                >
-                  <Timer size={11} style={{ color: barColor }} />
-                </motion.div>
-                <div className="relative w-20 h-1.5 rounded-full overflow-hidden bg-zinc-800/80">
-                  <motion.div
-                    className="absolute left-0 top-0 h-full rounded-full"
-                    style={{ background: barColor, boxShadow: `0 0 6px ${glowColor}` }}
-                    animate={{ width: `${pct * 100}%` }}
-                    transition={{ duration: 0.9, ease: "linear" }}
-                  />
-                </div>
-                <motion.span
-                  key={turnTimeLeft}
-                  initial={{ opacity: 0, y: -4 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  className="text-[10px] font-game tabular-nums w-4 text-right"
-                  style={{ color: barColor }}
-                >
-                  {turnTimeLeft}
-                </motion.span>
-              </div>
-            );
-          })()}
 
           {/* END TURN button */}
           <motion.button
@@ -1208,7 +1268,7 @@ export default function DeckBattle() {
       </div>
 
       {/* ══ PLAYER ZONE ═════════════════════════════════════════════════════════ */}
-      <div className="flex-1 flex flex-col min-h-0">
+      <div className="flex-1 flex flex-col min-h-0 relative z-10">
         {/* Player board — field zone */}
         <motion.div
           className="flex-1 flex items-center justify-center relative"
@@ -1218,11 +1278,20 @@ export default function DeckBattle() {
             background: "linear-gradient(0deg, rgba(168,85,247,0.04) 0%, rgba(168,85,247,0.02) 100%)",
           }}
         >
-          {/* Slot lane markers (5 slots) */}
-          <div className="absolute inset-0 flex items-center justify-center pointer-events-none opacity-20">
-            <div className="flex gap-3">
+          {/* Yu-Gi-Oh-style card zones — player side (purple) */}
+          <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+            <div className="flex gap-2.5">
               {Array.from({ length: MAX_BOARD_SIZE }).map((_, i) => (
-                <div key={i} className="w-20 h-24 rounded-xl border border-dashed border-violet-600/60" />
+                <div key={i}
+                  className="w-[78px] h-[104px] rounded-lg flex items-center justify-center"
+                  style={{
+                    background: "linear-gradient(215deg, rgba(168,85,247,0.07) 0%, rgba(60,20,120,0.05) 100%)",
+                    border: "1px solid rgba(168,85,247,0.22)",
+                    boxShadow: "inset 0 0 12px rgba(168,85,247,0.06)",
+                  }}
+                >
+                  <div className="w-6 h-6 rounded-full border border-violet-700/40 opacity-30" />
+                </div>
               ))}
             </div>
           </div>
@@ -1296,7 +1365,7 @@ export default function DeckBattle() {
 
       {/* ══ PLAYER HAND ══════════════════════════════════════════════════════════ */}
       <div
-        className="flex-shrink-0 flex items-end justify-center gap-0.5 px-6 pb-3 pt-2 relative min-h-[140px]"
+        className="flex-shrink-0 flex items-end justify-center gap-0.5 px-6 pb-3 pt-2 relative min-h-[140px] z-10"
         style={{ background: "linear-gradient(0deg, rgba(0,0,0,0.6) 0%, transparent 100%)" }}
       >
         {/* Exit button */}
