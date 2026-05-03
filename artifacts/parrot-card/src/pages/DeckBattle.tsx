@@ -451,7 +451,7 @@ function MinionToken({
       whileTap={!isAttacking && !isHit && onClick ? { scale: 0.92 } : {}}
       transition={{ type: "spring", stiffness: 320, damping: 20 }}
       className={[
-        "relative w-20 h-24 rounded-xl border-2 flex flex-col overflow-visible transition-shadow duration-150 flex-shrink-0",
+        "relative w-20 h-24 rounded-xl border-2 flex flex-col overflow-hidden transition-shadow duration-150 flex-shrink-0",
         TIER_BORDER_GLOW[minion.card.tier],
         isSelected ? "ring-2 ring-cyan-400 ring-offset-1 ring-offset-zinc-950 scale-105" : "",
         isTargetable ? "ring-2 ring-pink-500 ring-offset-1 ring-offset-zinc-950 cursor-pointer shadow-[0_0_20px_rgba(236,72,153,0.8)]" : "",
@@ -459,58 +459,58 @@ function MinionToken({
         onClick && !isAttacking && !isHit ? "cursor-pointer" : "cursor-default",
       ].join(" ")}
     >
-      {/* ── Floating idle wrapper ── */}
-      <motion.div
-        className={`absolute inset-0 rounded-xl overflow-hidden bg-gradient-to-b ${TIER_GRADIENT[minion.card.tier]} flex flex-col`}
-        animate={!isAttacking && !isHit ? { y: [0, -4, 0] } : { y: 0 }}
-        transition={{ duration: floatDuration, repeat: Infinity, ease: "easeInOut", delay: floatDelay, repeatType: "mirror" }}
-      >
+      {/* ── Static inner wrapper (overflow-hidden keeps everything inside card) ── */}
+      <div className={`absolute inset-0 rounded-xl overflow-hidden bg-gradient-to-b ${TIER_GRADIENT[minion.card.tier]} flex flex-col`}>
         {/* Taunt border glow */}
         {minion.hasTaunt && (
-          <div className="absolute inset-0 rounded-xl border-[3px] border-amber-400/70 pointer-events-none" />
+          <div className="absolute inset-0 rounded-xl border-[3px] border-amber-400/70 pointer-events-none z-10" />
         )}
         {/* Divine shield shimmer */}
         {minion.isDivineShield && (
           <motion.div
-            className="absolute inset-0 rounded-xl pointer-events-none bg-blue-300/15"
+            className="absolute inset-0 rounded-xl pointer-events-none bg-blue-300/15 z-10"
             animate={{ opacity: [0.15, 0.4, 0.15] }}
             transition={{ repeat: Infinity, duration: 1.5 }}
           />
         )}
         {/* Lifesteal glow */}
         {minion.hasLifesteal && (
-          <div className="absolute inset-0 rounded-xl border border-pink-500/30 pointer-events-none" />
+          <div className="absolute inset-0 rounded-xl border border-pink-500/30 pointer-events-none z-10" />
         )}
         {/* Poisoned shimmer */}
         {minion.poisoned && (
           <motion.div
-            className="absolute inset-0 rounded-xl pointer-events-none bg-green-500/20 border border-green-500/50"
+            className="absolute inset-0 rounded-xl pointer-events-none bg-green-500/20 border border-green-500/50 z-10"
             animate={{ opacity: [0.2, 0.5, 0.2] }}
             transition={{ repeat: Infinity, duration: 1.2 }}
           />
         )}
 
-        {/* Card image */}
-        <div className="flex-1 flex items-center justify-center pt-1">
+        {/* Card image — only the image floats, nothing else overflows */}
+        <motion.div
+          className="flex-1 flex items-center justify-center pt-1 overflow-hidden"
+          animate={!isAttacking && !isHit ? { y: [0, -4, 0] } : { y: 0 }}
+          transition={{ duration: floatDuration, repeat: Infinity, ease: "easeInOut", delay: floatDelay, repeatType: "mirror" }}
+        >
           <img src={toSrc(minion.card.image)} alt={minion.card.name} className="h-14 object-contain" />
-        </div>
+        </motion.div>
 
-        {/* ATK | Name | HP */}
-        <div className="flex justify-between items-center px-1.5 pb-1 bg-black/50">
-          <div className="w-6 h-6 rounded-full bg-red-700 border border-red-400 flex items-center justify-center">
+        {/* ATK | Name | HP — fixed height, never expands */}
+        <div className="flex justify-between items-center px-1.5 pb-1 pt-0.5 bg-black/60 flex-shrink-0 min-h-[26px]">
+          <div className="w-6 h-6 rounded-full bg-red-700 border border-red-400 flex items-center justify-center flex-shrink-0">
             <span className="text-[10px] font-black text-white">{minion.atk}</span>
           </div>
-          <div className="flex flex-col items-center flex-1 mx-0.5">
-            <span className="text-[7px] text-white/80 font-bold font-game truncate max-w-[44px]">{minion.card.name}</span>
-            {keywords.map((kw) => (
-              <KeywordTooltip key={kw} keyword={kw}>
-                <span className={`text-[5.5px] font-black tracking-tight leading-none ${KEYWORD_LABEL[kw].color}`}>
-                  {KEYWORD_LABEL[kw].label}
+          <div className="flex flex-col items-center flex-1 mx-0.5 overflow-hidden">
+            <span className="text-[7px] text-white/80 font-bold font-game truncate w-full text-center leading-tight">{minion.card.name}</span>
+            {keywords.length > 0 && (
+              <KeywordTooltip keyword={keywords[0]}>
+                <span className={`text-[5px] font-black tracking-tight leading-none truncate ${KEYWORD_LABEL[keywords[0]].color}`}>
+                  {keywords.length > 1 ? `${KEYWORD_LABEL[keywords[0]].label} +${keywords.length - 1}` : KEYWORD_LABEL[keywords[0]].label}
                 </span>
               </KeywordTooltip>
-            ))}
+            )}
           </div>
-          <div className={`w-6 h-6 rounded-full border flex items-center justify-center ${
+          <div className={`w-6 h-6 rounded-full border flex items-center justify-center flex-shrink-0 ${
             minion.currentHP <= 1 ? "bg-red-700 border-red-400" : "bg-emerald-800 border-emerald-400"
           }`}>
             <span className="text-[10px] font-black text-white">{minion.currentHP}</span>
@@ -520,7 +520,7 @@ function MinionToken({
         {/* Poisoned skull badge */}
         {minion.poisoned && (
           <motion.div
-            className="absolute top-0.5 right-0.5 bg-green-900/90 border border-green-500/60 rounded-full w-4 h-4 flex items-center justify-center"
+            className="absolute top-0.5 right-0.5 bg-green-900/90 border border-green-500/60 rounded-full w-4 h-4 flex items-center justify-center z-20"
             animate={{ scale: [1, 1.15, 1] }}
             transition={{ repeat: Infinity, duration: 1 }}
           >
@@ -529,16 +529,16 @@ function MinionToken({
         )}
         {/* Sleep "zzz" badge */}
         {asleep && !minion.poisoned && (
-          <div className="absolute top-1 right-1 bg-zinc-700/80 rounded-full w-4 h-4 flex items-center justify-center">
+          <div className="absolute top-1 right-1 bg-zinc-700/80 rounded-full w-4 h-4 flex items-center justify-center z-20">
             <span className="text-[8px] text-zinc-300">z</span>
           </div>
         )}
 
         {/* Hit flash */}
         {isHit && (
-          <div className="absolute inset-0 rounded-xl bg-red-500/40 pointer-events-none" />
+          <div className="absolute inset-0 rounded-xl bg-red-500/40 pointer-events-none z-30" />
         )}
-      </motion.div>
+      </div>
 
       {/* Target crosshair — outside the float wrapper so it doesn't drift */}
       {isTargetable && !isHit && (

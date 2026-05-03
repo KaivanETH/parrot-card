@@ -1,0 +1,11 @@
+{
+  "buildCommand": "pnpm --filter @workspace/parrot-card run build",
+  "outputDirectory": "artifacts/parrot-card/dist/public",
+  "installCommand": "pnpm install --frozen-lockfile",
+  "framework": null,
+  "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }],
+  "env": {
+    "NODE_ENV": "production",
+    "BASE_PATH": "/"
+  }
+}

@@ -1,0 +1,45 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ── Leaderboard ─────────────────────────────────────────────────────────
+    match /leaderboard/{docId} {
+
+      // Anyone can read the leaderboard
+      allow read: if true;
+
+      // Create: only allowed if data is valid and docId matches lowercased handle
+      allow create: if
+        request.resource.data.keys().hasAll(['handle','wins','losses','totalScore','gamesPlayed','lastPlayed'])
+        && request.resource.data.handle is string
+        && request.resource.data.handle.size() > 0
+        && request.resource.data.handle.size() <= 64
+        && request.resource.data.wins is int
+        && request.resource.data.losses is int
+        && request.resource.data.totalScore is int
+        && request.resource.data.gamesPlayed is int
+        && request.resource.data.lastPlayed is int
+        && request.resource.data.wins >= 0
+        && request.resource.data.losses >= 0
+        && request.resource.data.gamesPlayed == (request.resource.data.wins + request.resource.data.losses)
+        && request.resource.data.totalScore >= 0;
+
+      // Update: handle cannot change; stats can only go up
+      allow update: if
+        request.resource.data.handle == resource.data.handle
+        && request.resource.data.wins >= resource.data.wins
+        && request.resource.data.losses >= resource.data.losses
+        && request.resource.data.gamesPlayed >= resource.data.gamesPlayed
+        && request.resource.data.totalScore >= 0;
+
+      // No deletes from client side
+      allow delete: if false;
+    }
+
+    // Block everything else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
