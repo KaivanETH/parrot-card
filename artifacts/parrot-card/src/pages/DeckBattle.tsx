@@ -4,7 +4,7 @@ import { Link } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
 import { ArrowLeft, Swords, RotateCcw, Trophy, Skull, ChevronRight, Zap, ScrollText, X, ChevronUp, Coins, Timer, ChevronDown, Volume2, VolumeX, Share2 } from "lucide-react";
 import { getHandle, saveHandle, saveResult, getRank, getEntry } from "@/lib/leaderboard";
-import { HERO_ATTACKER_IDS } from "@/data/deckGameLogic";
+import { HERO_ATTACKER_IDS, Difficulty, DIFFICULTY_CONFIGS } from "@/data/deckGameLogic";
 import {
   playCardPlay, playAttack, playMinionDeath, playTurnStart, playEnemyTurnStart,
   playHeroHit, playVictory, playDefeat, playTimerUrgent, playDraw,
@@ -787,11 +787,12 @@ const XIcon = ({ size = 14 }: { size?: number }) => (
 // ─── Game Over Screen ─────────────────────────────────────────────────────────
 const TURN_SECONDS = 15;
 
-function GameOverScreen({ game, onReset, timeBonus }: { game: GameState; onReset: () => void; timeBonus: number }) {
+function GameOverScreen({ game, onReset, timeBonus, difficulty }: { game: GameState; onReset: () => void; timeBonus: number; difficulty: Difficulty }) {
   const won = game.winner === "player";
   const isDraw = game.winner === "draw";
+  const xpMultiplier = DIFFICULTY_CONFIGS[difficulty].xpMultiplier;
   const baseXp = won ? Math.max(20, 150 - game.turn * 8) : isDraw ? 0 : Math.min(30, 5 + game.turn * 2);
-  const xp = baseXp + (won ? timeBonus : 0);
+  const xp = Math.round((baseXp + (won ? timeBonus : 0)) * xpMultiplier);
   const squad = won ? Math.max(1, Math.floor(xp / 15)) : 0;
   const [logOpen, setLogOpen] = useState(false);
 
@@ -1103,18 +1104,158 @@ function GameOverScreen({ game, onReset, timeBonus }: { game: GameState; onReset
   );
 }
 
+// ─── Difficulty Selector ──────────────────────────────────────────────────────
+const DIFF_THEME = {
+  easy:   { accent: "#4ade80", glow: "rgba(74,222,128,0.35)",  bg: "rgba(5,46,22,0.65)",   border: "rgba(74,222,128,0.55)",  icon: "🌿" },
+  normal: { accent: "#60a5fa", glow: "rgba(96,165,250,0.35)",  bg: "rgba(15,23,42,0.65)",  border: "rgba(96,165,250,0.55)",  icon: "⚔️" },
+  hard:   { accent: "#f87171", glow: "rgba(248,113,113,0.35)", bg: "rgba(69,10,10,0.65)",  border: "rgba(248,113,113,0.55)", icon: "💀" },
+};
+const DIFFICULTIES: Difficulty[] = ["easy", "normal", "hard"];
+
+function DifficultyScreen({ onSelect }: { onSelect: (d: Difficulty) => void }) {
+  const [selected, setSelected] = useState<Difficulty | null>(null);
+
+  return (
+    <div
+      className="min-h-screen flex flex-col items-center justify-center gap-10 p-8 relative"
+      style={{ background: "radial-gradient(ellipse at 50% 30%, rgba(109,40,217,0.18) 0%, rgba(10,5,25,1) 70%)" }}
+    >
+      {/* bg grid */}
+      <div className="absolute inset-0 pointer-events-none" style={{
+        backgroundImage: "linear-gradient(rgba(255,255,255,0.02) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,0.02) 1px,transparent 1px)",
+        backgroundSize: "48px 48px",
+      }} />
+
+      <motion.div
+        className="text-center z-10"
+        initial={{ opacity: 0, y: -20 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.5 }}
+      >
+        <h1 className="font-game text-5xl tracking-widest text-white" style={{ textShadow: "0 0 30px rgba(139,92,246,0.8)" }}>
+          CHOOSE YOUR CHALLENGE
+        </h1>
+        <p className="text-zinc-500 text-sm mt-3 tracking-widest uppercase">Select a difficulty before entering battle</p>
+      </motion.div>
+
+      {/* Cards row */}
+      <div className="flex gap-5 z-10 flex-wrap justify-center">
+        {DIFFICULTIES.map((diff, i) => {
+          const cfg = DIFFICULTY_CONFIGS[diff];
+          const th = DIFF_THEME[diff];
+          const isSelected = selected === diff;
+          return (
+            <motion.div
+              key={diff}
+              onClick={() => setSelected(diff)}
+              className="cursor-pointer w-52 rounded-2xl border-2 p-6 flex flex-col gap-4 select-none"
+              style={{
+                borderColor: isSelected ? th.accent : "rgba(63,63,70,0.7)",
+                background: isSelected ? th.bg : "rgba(12,8,28,0.75)",
+                boxShadow: isSelected ? `0 0 36px ${th.glow}, inset 0 0 20px ${th.glow}` : "none",
+                transition: "border-color 0.2s, box-shadow 0.2s, background 0.2s",
+              }}
+              initial={{ opacity: 0, y: 24 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: i * 0.1, duration: 0.4 }}
+              whileHover={{ scale: 1.04, y: -4 }}
+              whileTap={{ scale: 0.97 }}
+            >
+              {/* Icon */}
+              <div className="text-5xl text-center">{th.icon}</div>
+
+              {/* Name */}
+              <h2 className="font-game text-2xl tracking-widest text-center" style={{ color: th.accent }}>
+                {cfg.label.toUpperCase()}
+              </h2>
+
+              {/* Stats */}
+              <div className="space-y-2.5 text-xs">
+                <div className="flex justify-between items-center">
+                  <span className="text-zinc-500">Enemy HP</span>
+                  <span className="text-white font-bold text-sm">{cfg.enemyHP} ❤️</span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-zinc-500">Enemy Hand</span>
+                  <span className="text-white font-bold">{cfg.enemyHandSize} cards</span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-zinc-500">Deck Power</span>
+                  <span className="font-bold" style={{ color: th.accent }}>{cfg.deckLabel}</span>
+                </div>
+                <div className="h-px bg-zinc-800" />
+                <div className="flex justify-between items-center">
+                  <span className="text-zinc-500">XP Reward</span>
+                  <span className="font-bold text-sm" style={{ color: th.accent }}>{cfg.xpMultiplier}×</span>
+                </div>
+              </div>
+
+              {/* Description */}
+              <p className="text-zinc-600 text-[10px] text-center leading-relaxed">{cfg.description}</p>
+
+              {/* Selection indicator */}
+              {isSelected && (
+                <motion.div
+                  className="flex items-center justify-center gap-1.5"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                >
+                  <motion.div
+                    className="w-2 h-2 rounded-full"
+                    style={{ background: th.accent }}
+                    animate={{ scale: [1, 1.6, 1], opacity: [1, 0.6, 1] }}
+                    transition={{ repeat: Infinity, duration: 0.9 }}
+                  />
+                  <span className="text-[10px] font-bold tracking-widest uppercase" style={{ color: th.accent }}>Selected</span>
+                  <motion.div
+                    className="w-2 h-2 rounded-full"
+                    style={{ background: th.accent }}
+                    animate={{ scale: [1, 1.6, 1], opacity: [1, 0.6, 1] }}
+                    transition={{ repeat: Infinity, duration: 0.9, delay: 0.45 }}
+                  />
+                </motion.div>
+              )}
+            </motion.div>
+          );
+        })}
+      </div>
+
+      {/* Enter Battle button */}
+      <AnimatePresence>
+        {selected && (
+          <motion.button
+            key="enter"
+            initial={{ opacity: 0, y: 12, scale: 0.95 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 8, scale: 0.95 }}
+            onClick={() => onSelect(selected)}
+            className="font-game text-xl tracking-widest px-16 py-4 rounded-xl z-10 relative overflow-hidden"
+            style={{
+              background: `linear-gradient(135deg, ${DIFF_THEME[selected].accent}cc, ${DIFF_THEME[selected].accent}88)`,
+              boxShadow: `0 0 30px ${DIFF_THEME[selected].glow}`,
+              color: "#fff",
+            }}
+            whileHover={{ scale: 1.06, boxShadow: `0 0 50px ${DIFF_THEME[selected].glow}` }}
+            whileTap={{ scale: 0.95 }}
+          >
+            ⚔️ ENTER BATTLE
+          </motion.button>
+        )}
+      </AnimatePresence>
+
+      <Link href="/" className="z-10">
+        <button className="text-zinc-600 hover:text-zinc-400 text-xs tracking-widest uppercase transition-colors mt-2">
+          ← Back to Home
+        </button>
+      </Link>
+    </div>
+  );
+}
+
 // ─── Main DeckBattle ──────────────────────────────────────────────────────────
 export default function DeckBattle() {
-  const [game, setGame] = useState<GameState>(() => {
-    try {
-      const stored = sessionStorage.getItem("parrot-card-deck");
-      if (stored) {
-        const ids: string[] = JSON.parse(stored);
-        return createGame(ids);
-      }
-    } catch { /* ignore */ }
-    return createGame();
-  });
+  const [difficulty, setDifficulty] = useState<Difficulty | null>(null);
+  const [game, setGame] = useState<GameState>(() => createGame()); // placeholder until difficulty chosen
   const [shake, setShake] = useState<"player" | "enemy" | null>(null);
   const [attackAnim, setAttackAnim] = useState<{
     attackerId: string;
@@ -1361,20 +1502,34 @@ export default function DeckBattle() {
     setGame((g) => ({ ...g, selectedCardIdx: null, selectedMinionId: null, selectMode: "none" }));
   }, []);
 
-  const resetGame = useCallback(() => {
+  const startGame = useCallback((diff: Difficulty) => {
+    setDifficulty(diff);
+    timeBonusRef.current = 0;
+    setTimeBonusTotal(0);
     try {
       const stored = sessionStorage.getItem("parrot-card-deck");
       if (stored) {
         const ids: string[] = JSON.parse(stored);
-        setGame(createGame(ids));
+        setGame(createGame(ids, diff));
         return;
       }
     } catch { /* ignore */ }
-    setGame(createGame());
+    setGame(createGame(undefined, diff));
   }, []);
 
+  const resetGame = useCallback(() => {
+    setDifficulty(null);
+    timeBonusRef.current = 0;
+    setTimeBonusTotal(0);
+  }, []);
+
+  // Show difficulty selector lobby before the game starts
+  if (!difficulty) {
+    return <DifficultyScreen onSelect={startGame} />;
+  }
+
   if (game.phase === "game-over") {
-    return <GameOverScreen game={game} onReset={resetGame} timeBonus={timeBonusRef.current} />;
+    return <GameOverScreen game={game} onReset={resetGame} timeBonus={timeBonusRef.current} difficulty={difficulty} />;
   }
 
   const { player, enemy } = game;

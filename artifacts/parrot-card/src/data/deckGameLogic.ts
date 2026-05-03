@@ -46,6 +46,48 @@ export interface HeroState {
   heroName: string;
 }
 
+export type Difficulty = "easy" | "normal" | "hard";
+
+export interface DifficultyConfig {
+  label: string;
+  description: string;
+  deckLabel: string;
+  enemyHP: number;
+  enemyHandSize: number;
+  xpMultiplier: number;
+  deckComposition: { legendary: number; rare: number; uncommon: number; common: number };
+}
+
+export const DIFFICULTY_CONFIGS: Record<Difficulty, DifficultyConfig> = {
+  easy: {
+    label: "Easy",
+    description: "Weaker opponent — good for learning the ropes.",
+    deckLabel: "Commons Only",
+    enemyHP: 20,
+    enemyHandSize: 3,
+    xpMultiplier: 0.5,
+    deckComposition: { legendary: 0, rare: 2, uncommon: 4, common: 8 },
+  },
+  normal: {
+    label: "Normal",
+    description: "Balanced challenge with a standard deck.",
+    deckLabel: "Balanced",
+    enemyHP: 30,
+    enemyHandSize: 4,
+    xpMultiplier: 1,
+    deckComposition: { legendary: 2, rare: 3, uncommon: 3, common: 6 },
+  },
+  hard: {
+    label: "Hard",
+    description: "Elite opponent — legendary-heavy and ruthless.",
+    deckLabel: "Legendary Heavy",
+    enemyHP: 40,
+    enemyHandSize: 5,
+    xpMultiplier: 2,
+    deckComposition: { legendary: 5, rare: 5, uncommon: 2, common: 2 },
+  },
+};
+
 export type GamePhase = "playing" | "game-over";
 export type SelectMode = "none" | "card-selected" | "minion-selected";
 
@@ -101,6 +143,15 @@ function buildDeck(): CardData[] {
   return shuffle([...legendary, ...rare, ...uncommon, ...common]); // 14 cards
 }
 
+function buildEnemyDeck(difficulty: Difficulty): CardData[] {
+  const { deckComposition: dc } = DIFFICULTY_CONFIGS[difficulty];
+  const legendary = shuffle(ALL_CARDS.filter((c) => c.tier === "legendary")).slice(0, dc.legendary);
+  const rare = shuffle(ALL_CARDS.filter((c) => c.tier === "rare")).slice(0, dc.rare);
+  const uncommon = shuffle(ALL_CARDS.filter((c) => c.tier === "uncommon")).slice(0, dc.uncommon);
+  const common = shuffle(ALL_CARDS.filter((c) => c.tier === "common")).slice(0, dc.common);
+  return shuffle([...legendary, ...rare, ...uncommon, ...common]);
+}
+
 function drawCards(hero: HeroState, count: number, isPlayer: boolean): { hero: HeroState; entries: BattleEntry[] } {
   const entries: BattleEntry[] = [];
   let h = { ...hero, deck: [...hero.deck], hand: [...hero.hand] };
@@ -146,7 +197,8 @@ function createMinion(card: CardData): BoardMinion {
 
 export const MAX_BOARD_SIZE = 5;
 
-export function createGame(playerDeckIds?: string[]): GameState {
+export function createGame(playerDeckIds?: string[], difficulty: Difficulty = "normal"): GameState {
+  const config = DIFFICULTY_CONFIGS[difficulty];
   const heroImages = [
     "/characters/royal-king.png",
     "/characters/skull-lord.png",
@@ -174,19 +226,19 @@ export function createGame(playerDeckIds?: string[]): GameState {
     heroName: "Royal King",
   };
   let enemy: HeroState = {
-    hp: 30, maxHP: 30, armor: 0,
+    hp: config.enemyHP, maxHP: config.enemyHP, armor: 0,
     mana: 0, maxMana: 0,
-    deck: buildDeck(),
+    deck: buildEnemyDeck(difficulty),
     hand: [],
     board: [],
     heroImage: heroImages[1 + Math.floor(Math.random() * (heroImages.length - 1))],
     heroName: "The Don",
   };
 
-  // Starting hands: player gets 3, enemy gets 4 (coin equivalent)
+  // Starting hands based on difficulty
   const p = drawCards(player, 3, true);
   player = p.hero;
-  const e = drawCards(enemy, 4, false);
+  const e = drawCards(enemy, config.enemyHandSize, false);
   enemy = e.hero;
 
   // Draw 1 card for player's first turn
