@@ -352,10 +352,11 @@ export function attackEnemyHero(state: GameState): GameState {
   const attacker = state.player.board.find((m) => m.instanceId === state.selectedMinionId);
   if (!attacker) return state;
 
-  // Only designated legendaries can attack hero directly
-  if (!attacker.canAttackHero) return state;
+  // If enemy has minions: only designated Direct Strike legendaries can bypass and attack hero
+  // If enemy board is empty: any minion can attack the hero
+  if (state.enemy.board.length > 0 && !attacker.canAttackHero) return state;
 
-  // Must kill taunts first
+  // Must kill taunts first (always)
   if (state.enemy.board.some((m) => m.hasTaunt)) return state;
 
   const dmg = Math.max(0, attacker.atk - state.enemy.armor);
@@ -612,8 +613,10 @@ export function buildEnemyTurnSteps(state: GameState): EnemyTurnStep[] {
       steps.push({ state: base(), action: "attack-minion", attackerId: currentMinion.instanceId, targetId: target.instanceId });
 
     } else {
-      // Attack player hero — only allowed for designated legendary hero-attackers
-      if (!currentMinion.canAttackHero) continue;
+      // Attack player hero:
+      // - When player board is empty: all minions can attack hero
+      // - When player board has minions: only Direct Strike legendaries can bypass
+      if (player.board.length > 0 && !currentMinion.canAttackHero) continue;
       const dmg = Math.max(0, currentMinion.atk - player.armor);
       player = { ...player, hp: player.hp - dmg, armor: Math.max(0, player.armor - currentMinion.atk) };
       const updatedMinion = { ...currentMinion, hasAttacked: true };

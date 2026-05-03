@@ -184,7 +184,7 @@ const KEYWORD_LABEL: Record<string, { label: string; color: string }> = {
 };
 
 const KEYWORD_TOOLTIP: Record<string, string> = {
-  "Direct Strike": "This minion can attack the enemy hero directly, bypassing their board.",
+  "Direct Strike": "Can attack the enemy hero directly even when they have minions on board. Other minions must clear the board first.",
 };
 
 // ─── Keyword Tooltip ──────────────────────────────────────────────────────────
@@ -1381,7 +1381,9 @@ export default function DeckBattle() {
   const selectedCard = game.selectedCardIdx !== null ? player.hand[game.selectedCardIdx] : null;
   const selectedMinion = game.selectedMinionId ? player.board.find((m) => m.instanceId === game.selectedMinionId) : null;
   const hasTauntOnEnemy = enemy.board.some((m) => m.hasTaunt);
-  const canAttackHero = !!game.selectedMinionId && !hasTauntOnEnemy && !!selectedMinion?.canAttackHero;
+  // Any minion can attack hero when enemy board is empty; Direct Strike legendaries can bypass even if board has minions
+  const canAttackHero = !!game.selectedMinionId && !hasTauntOnEnemy &&
+    (enemy.board.length === 0 || !!selectedMinion?.canAttackHero);
   const canEndTurn = game.isPlayerTurn && !game.isEnemyThinking;
 
   // ── Timer visuals (computed once, used in JSX) ────────────────────────────
