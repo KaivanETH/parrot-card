@@ -28,6 +28,7 @@ export interface BoardMinion {
   hasRush: boolean;
   hasLifesteal: boolean;
   isDivineShield: boolean;
+  canAttackHero: boolean;
   poisoned: boolean;
   poisonTurns: number;
 }
@@ -58,8 +59,18 @@ export interface GameState {
   selectedMinionId: string | null;
   selectMode: SelectMode;
   logs: BattleEntry[];
-  winner: "player" | "enemy" | null;
+  winner: "player" | "enemy" | "draw" | null;
   isEnemyThinking: boolean;
+}
+
+// characterIds that are allowed to attack the enemy hero directly
+const HERO_ATTACKER_IDS = new Set([5, 6, 7]); // The Don, Fish Head, Skull Lord
+
+function checkDraw(player: HeroState, enemy: HeroState): boolean {
+  return (
+    player.hand.length === 0 && player.deck.length === 0 &&
+    enemy.hand.length === 0 && enemy.deck.length === 0
+  );
 }
 
 export interface BattleEntry {
@@ -127,6 +138,7 @@ function createMinion(card: CardData): BoardMinion {
     hasRush: card.tier === "uncommon",
     hasLifesteal: card.tier === "legendary",
     isDivineShield: card.tier === "legendary" && card.characterId === 4,
+    canAttackHero: card.tier === "legendary" && HERO_ATTACKER_IDS.has(card.characterId),
     poisoned: false,
     poisonTurns: 0,
   };
@@ -218,15 +230,21 @@ export function startPlayerTurn(state: GameState): GameState {
     }),
   };
 
-  return {
+  const nextState: GameState = {
     ...state,
     isPlayerTurn: true,
     player,
     selectedCardIdx: null,
     selectedMinionId: null,
-    selectMode: "none",
+    selectMode: "none" as SelectMode,
     logs: [...state.logs, entry(`Turn ${state.turn}: Your turn.`, "system"), ...entries],
   };
+
+  if (checkDraw(player, state.enemy)) {
+    return { ...nextState, phase: "game-over", winner: "draw", logs: [...nextState.logs, entry("Both players are out of cards — it's a DRAW!", "system")] };
+  }
+
+  return nextState;
 }
 
 export function playCard(state: GameState, cardIdx: number): GameState {
@@ -333,6 +351,9 @@ export function attackEnemyHero(state: GameState): GameState {
   if (!state.selectedMinionId) return state;
   const attacker = state.player.board.find((m) => m.instanceId === state.selectedMinionId);
   if (!attacker) return state;
+
+  // Only designated legendaries can attack hero directly
+  if (!attacker.canAttackHero) return state;
 
   // Must kill taunts first
   if (state.enemy.board.some((m) => m.hasTaunt)) return state;
@@ -591,7 +612,8 @@ export function buildEnemyTurnSteps(state: GameState): EnemyTurnStep[] {
       steps.push({ state: base(), action: "attack-minion", attackerId: currentMinion.instanceId, targetId: target.instanceId });
 
     } else {
-      // Attack player hero
+      // Attack player hero — only allowed for designated legendary hero-attackers
+      if (!currentMinion.canAttackHero) continue;
       const dmg = Math.max(0, currentMinion.atk - player.armor);
       player = { ...player, hp: player.hp - dmg, armor: Math.max(0, player.armor - currentMinion.atk) };
       const updatedMinion = { ...currentMinion, hasAttacked: true };
@@ -623,6 +645,13 @@ export function buildEnemyTurnSteps(state: GameState): EnemyTurnStep[] {
     }),
   };
   logs = [...logs, ...playerDrawEntries, entry(`Turn ${nextTurn}: Your turn!`, "system")];
+
+  // Draw check: both sides out of cards
+  if (checkDraw(updatedPlayer, enemy)) {
+    logs = [...logs, entry("Both players are out of cards — it's a DRAW!", "system")];
+    steps.push({ state: { ...state, turn: nextTurn, isPlayerTurn: true, player: updatedPlayer, enemy, selectedCardIdx: null, selectedMinionId: null, selectMode: "none", isEnemyThinking: false, logs, phase: "game-over", winner: "draw" }, action: "turn-end" });
+    return steps;
+  }
   steps.push({
     state: { ...state, turn: nextTurn, isPlayerTurn: true, player: updatedPlayer, enemy, selectedCardIdx: null, selectedMinionId: null, selectMode: "none", isEnemyThinking: false, logs },
     action: "turn-end",
