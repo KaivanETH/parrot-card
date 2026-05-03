@@ -21,6 +21,7 @@ import {
   EnemyTurnStep,
   MANA_COST,
   MAX_BOARD_SIZE,
+  getBoardStats,
 } from "@/data/deckGameLogic";
 import { CardData } from "@/data/cards";
 
@@ -172,29 +173,172 @@ function EnemyHand({ count }: { count: number }) {
 }
 
 const KEYWORD_LABEL: Record<string, { label: string; color: string }> = {
-  Rush: { label: "⚡RUSH", color: "text-yellow-300" },
-  Taunt: { label: "🛡TAUNT", color: "text-amber-400" },
-  Lifesteal: { label: "♥LIFESTEAL", color: "text-pink-400" },
-  Divine: { label: "✦DIVINE", color: "text-blue-300" },
+  Rush: { label: "⚡ RUSH", color: "text-yellow-300" },
+  Taunt: { label: "🛡 TAUNT", color: "text-amber-400" },
+  Lifesteal: { label: "♥ LIFESTEAL", color: "text-pink-400" },
+  "Divine Shield": { label: "✦ DIVINE SHIELD", color: "text-blue-300" },
 };
+
+// ─── Card Detail Modal ────────────────────────────────────────────────────────
+function CardDetailModal({ card, onClose }: { card: CardData; onClose: () => void }) {
+  const base = import.meta.env.BASE_URL;
+  const imgSrc = `${base}characters/${card.image.replace("/characters/", "")}`;
+  const boardStats = getBoardStats(card);
+  const tierStyle = TIER_BORDER_GLOW[card.tier];
+  const tierGrad = TIER_GRADIENT[card.tier];
+
+  const keywords: string[] = [];
+  if (card.tier === "uncommon") keywords.push("Rush");
+  if (card.tier === "rare") keywords.push("Taunt");
+  if (card.tier === "legendary") {
+    keywords.push("Lifesteal");
+    if (card.characterId === 4) keywords.push("Divine Shield");
+  }
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return (
+    <div
+      className="fixed inset-0 z-[950] flex items-center justify-center"
+      onContextMenu={(e) => e.preventDefault()}
+      onClick={onClose}
+    >
+      <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" />
+      <motion.div
+        initial={{ scale: 0.82, opacity: 0, y: 12 }}
+        animate={{ scale: 1, opacity: 1, y: 0 }}
+        exit={{ scale: 0.82, opacity: 0, y: 12 }}
+        transition={{ type: "spring", stiffness: 340, damping: 26 }}
+        className={`relative z-10 rounded-2xl border-2 overflow-hidden w-64 ${tierStyle} bg-gradient-to-b ${tierGrad}`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Close button */}
+        <button
+          onClick={onClose}
+          className="absolute top-2 right-2 z-20 text-zinc-500 hover:text-white transition-colors"
+        >
+          <X size={14} />
+        </button>
+
+        {/* Tier badge + mana cost */}
+        <div className="absolute top-2 left-2 z-20 flex items-center gap-1.5">
+          <div className="w-7 h-7 rounded-full bg-blue-700 border-2 border-blue-300 flex items-center justify-center shadow-[0_0_10px_rgba(96,165,250,0.9)]">
+            <span className="text-xs font-black text-white">{boardStats.manaCost}</span>
+          </div>
+          {card.isNFT && (
+            <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-pink-600 text-white tracking-wider">NFT</span>
+          )}
+        </div>
+
+        {/* Character image */}
+        <div className="flex items-center justify-center h-44 pt-6 px-4 bg-black/20">
+          <img src={imgSrc} alt={card.name} className="h-full object-contain drop-shadow-2xl" />
+        </div>
+
+        {/* Name + class + tier */}
+        <div className="px-4 pt-2 pb-1 text-center">
+          <h2 className="font-game text-white text-base tracking-wide leading-tight">{card.name}</h2>
+          <p className="text-[10px] text-zinc-400">{card.characterClass} · <span className="capitalize">{card.tier}</span></p>
+        </div>
+
+        {/* Keywords */}
+        {keywords.length > 0 && (
+          <div className="flex flex-wrap gap-1 justify-center px-4 pb-2">
+            {keywords.map((kw) => (
+              <span key={kw} className={`text-[10px] font-black tracking-tight px-2 py-0.5 rounded-full bg-black/40 ${KEYWORD_LABEL[kw].color}`}>
+                {KEYWORD_LABEL[kw].label}
+              </span>
+            ))}
+          </div>
+        )}
+
+        <div className="px-3 pb-3 space-y-2">
+          {/* Board stats (battle values) */}
+          <div className="rounded-xl bg-black/40 p-2">
+            <p className="text-[9px] text-zinc-500 font-game tracking-widest mb-1.5 text-center">BATTLE STATS</p>
+            <div className="flex justify-around">
+              <div className="flex flex-col items-center gap-0.5">
+                <div className="w-8 h-8 rounded-full bg-red-700 border-2 border-red-400 flex items-center justify-center shadow-[0_0_8px_rgba(239,68,68,0.6)]">
+                  <span className="text-sm font-black text-white">{boardStats.atk}</span>
+                </div>
+                <span className="text-[8px] text-red-400 font-bold">ATK</span>
+              </div>
+              <div className="flex flex-col items-center gap-0.5">
+                <div className="w-8 h-8 rounded-full bg-emerald-800 border-2 border-emerald-400 flex items-center justify-center shadow-[0_0_8px_rgba(52,211,153,0.5)]">
+                  <span className="text-sm font-black text-white">{boardStats.hp}</span>
+                </div>
+                <span className="text-[8px] text-emerald-400 font-bold">HP</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Original character stats */}
+          <div className="rounded-xl bg-black/30 p-2">
+            <p className="text-[9px] text-zinc-500 font-game tracking-widest mb-1.5 text-center">CHARACTER STATS</p>
+            <div className="grid grid-cols-4 gap-1">
+              {[
+                { label: "ATK", val: card.stats.atk, color: "text-red-400" },
+                { label: "DEF", val: card.stats.def, color: "text-blue-400" },
+                { label: "SPD", val: card.stats.spd, color: "text-emerald-400" },
+                { label: "HP", val: card.stats.hp, color: "text-pink-400" },
+              ].map(({ label, val, color }) => (
+                <div key={label} className="flex flex-col items-center gap-0.5 bg-black/30 rounded-lg py-1">
+                  <span className={`text-[11px] font-black ${color}`}>{val}</span>
+                  <span className="text-[8px] text-zinc-500">{label}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Ability */}
+          <div className="rounded-xl bg-black/40 p-2">
+            <p className="text-[9px] text-pink-400 font-black tracking-wider mb-0.5">{card.ability}</p>
+            <p className="text-[9px] text-zinc-400 leading-snug">{card.abilityDescription}</p>
+          </div>
+        </div>
+
+        {/* Hint */}
+        <p className="text-center text-[8px] text-zinc-600 pb-2 font-game tracking-widest">CLICK OUTSIDE OR ESC TO CLOSE</p>
+      </motion.div>
+    </div>
+  );
+}
 
 // ─── Board Minion Token ───────────────────────────────────────────────────────
 function MinionToken({
-  minion, isEnemy, isSelected, isTargetable, isAttacking, isHit, onClick,
+  minion, isEnemy, isSelected, isTargetable, isAttacking, isHit, onClick, onDetail,
 }: {
   minion: BoardMinion; isEnemy: boolean;
   isSelected?: boolean; isTargetable?: boolean;
   isAttacking?: boolean; isHit?: boolean;
   onClick?: () => void;
+  onDetail?: (card: CardData) => void;
 }) {
   const toSrc = useBasePath();
   const asleep = !minion.canAttack && !isEnemy && !minion.hasRush;
+  const longPressRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const handleContextMenu = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    onDetail?.(minion.card);
+  };
+  const handlePointerDown = () => {
+    longPressRef.current = setTimeout(() => onDetail?.(minion.card), 500);
+  };
+  const cancelLong = () => {
+    if (longPressRef.current) { clearTimeout(longPressRef.current); longPressRef.current = null; }
+  };
 
   const keywords: string[] = [];
   if (minion.hasRush) keywords.push("Rush");
   if (minion.hasTaunt) keywords.push("Taunt");
   if (minion.hasLifesteal) keywords.push("Lifesteal");
-  if (minion.isDivineShield) keywords.push("Divine");
+  if (minion.isDivineShield) keywords.push("Divine Shield");
 
   // Deterministic float timing so each minion bobs at a slightly different rate
   const seed = minion.instanceId.charCodeAt(minion.instanceId.length - 1) % 7;
@@ -204,6 +348,10 @@ function MinionToken({
   return (
     <motion.div
       onClick={isAttacking || isHit ? undefined : onClick}
+      onContextMenu={handleContextMenu}
+      onPointerDown={handlePointerDown}
+      onPointerUp={cancelLong}
+      onPointerLeave={cancelLong}
       initial={{ scale: 0, opacity: 0, y: isEnemy ? -20 : 20 }}
       animate={
         isAttacking
@@ -298,9 +446,10 @@ function MinionToken({
   );
 }
 
-// ─── Board Row (with empty slot hints) ───────────────────────────────────────
+// ─── Board Row (unified 5-slot grid) ─────────────────────────────────────────
 function BoardRow({
-  minions, isEnemy, selectedMinionId, attackingId, hitId, onEnemyMinionClick, onPlayerMinionClick,
+  minions, isEnemy, selectedMinionId, attackingId, hitId,
+  onEnemyMinionClick, onPlayerMinionClick, onDetail,
 }: {
   minions: BoardMinion[]; isEnemy: boolean;
   selectedMinionId?: string | null;
@@ -308,54 +457,68 @@ function BoardRow({
   hitId?: string | null;
   onEnemyMinionClick?: (id: string) => void;
   onPlayerMinionClick?: (id: string) => void;
+  onDetail?: (card: CardData) => void;
 }) {
   return (
-    <div className="flex items-center justify-center gap-2 min-h-[100px] flex-wrap px-4">
-      {minions.length === 0 && (
-        <div className="flex items-center justify-center w-full">
-          <p className="text-zinc-700/60 text-xs font-game tracking-[0.3em] uppercase">
-            {isEnemy ? "— Enemy Board —" : "— Your Board —"}
-          </p>
-        </div>
-      )}
-      <AnimatePresence>
-        {minions.map((m) => {
-          const isEnemyTarget = isEnemy && !!selectedMinionId && !attackingId;
-          const isPlayerSelected = !isEnemy && selectedMinionId === m.instanceId;
-          const isAtk = m.instanceId === attackingId;
-          const isBeingHit = m.instanceId === hitId;
+    <div className="flex items-center justify-center gap-2.5 px-4">
+      {Array.from({ length: MAX_BOARD_SIZE }).map((_, i) => {
+        const m = minions[i];
+        if (!m) {
           return (
-            <MinionToken
-              key={m.instanceId}
-              minion={m}
-              isEnemy={isEnemy}
-              isSelected={isPlayerSelected}
-              isTargetable={isEnemyTarget && !isBeingHit}
-              isAttacking={isAtk}
-              isHit={isBeingHit}
-              onClick={
-                isAtk || isBeingHit
-                  ? undefined
-                  : isEnemy && onEnemyMinionClick
-                  ? () => onEnemyMinionClick(m.instanceId)
-                  : !isEnemy && onPlayerMinionClick
-                  ? () => onPlayerMinionClick(m.instanceId)
-                  : undefined
-              }
-            />
+            <div
+              key={`empty-${i}`}
+              className="w-20 h-24 rounded-xl flex-shrink-0 flex items-center justify-center"
+              style={{
+                background: isEnemy
+                  ? "linear-gradient(145deg, rgba(239,68,68,0.07) 0%, rgba(120,20,20,0.05) 100%)"
+                  : "linear-gradient(215deg, rgba(168,85,247,0.07) 0%, rgba(60,20,120,0.05) 100%)",
+                border: isEnemy ? "1px solid rgba(239,68,68,0.22)" : "1px solid rgba(168,85,247,0.22)",
+                boxShadow: isEnemy
+                  ? "inset 0 0 12px rgba(239,68,68,0.06)"
+                  : "inset 0 0 12px rgba(168,85,247,0.06)",
+              }}
+            >
+              <div className={`w-5 h-5 rounded-full border opacity-25 ${isEnemy ? "border-rose-700" : "border-violet-700"}`} />
+            </div>
           );
-        })}
-      </AnimatePresence>
+        }
+        const isEnemyTarget = isEnemy && !!selectedMinionId && !attackingId;
+        const isPlayerSelected = !isEnemy && selectedMinionId === m.instanceId;
+        const isAtk = m.instanceId === attackingId;
+        const isBeingHit = m.instanceId === hitId;
+        return (
+          <MinionToken
+            key={m.instanceId}
+            minion={m}
+            isEnemy={isEnemy}
+            isSelected={isPlayerSelected}
+            isTargetable={isEnemyTarget && !isBeingHit}
+            isAttacking={isAtk}
+            isHit={isBeingHit}
+            onClick={
+              isAtk || isBeingHit
+                ? undefined
+                : isEnemy && onEnemyMinionClick
+                ? () => onEnemyMinionClick(m.instanceId)
+                : !isEnemy && onPlayerMinionClick
+                ? () => onPlayerMinionClick(m.instanceId)
+                : undefined
+            }
+            onDetail={onDetail}
+          />
+        );
+      })}
     </div>
   );
 }
 
 // ─── Hand Card ────────────────────────────────────────────────────────────────
 function HandCard({
-  card, index, total, isSelected, canPlay, onClick,
+  card, index, total, isSelected, canPlay, onClick, onDetail,
 }: {
   card: CardData; index: number; total: number;
   isSelected: boolean; canPlay: boolean; onClick: () => void;
+  onDetail?: (card: CardData) => void;
 }) {
   const base = import.meta.env.BASE_URL;
   const imgSrc = `${base}characters/${card.image.replace("/characters/", "")}`;
@@ -363,12 +526,28 @@ function HandCard({
   const center = (total - 1) / 2;
   const offset = index - center;
   const baseRotate = offset * 4;
-  // Outer cards rise UP in the fan (negative y = move up)
   const baseY = -(Math.abs(offset) * 10);
+  const longPressRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const handleContextMenu = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    onDetail?.(card);
+  };
+  const handlePointerDown = () => {
+    longPressRef.current = setTimeout(() => onDetail?.(card), 500);
+  };
+  const cancelLong = () => {
+    if (longPressRef.current) { clearTimeout(longPressRef.current); longPressRef.current = null; }
+  };
 
   return (
     <motion.div
       onClick={onClick}
+      onContextMenu={handleContextMenu}
+      onPointerDown={handlePointerDown}
+      onPointerUp={cancelLong}
+      onPointerLeave={cancelLong}
       animate={
         isSelected
           ? { y: baseY - 36, rotate: 0, scale: 1.13, zIndex: 50 }
@@ -737,6 +916,7 @@ export default function DeckBattle() {
   const [muted, setMutedState] = useState(false);
   const audioInitRef = useRef(false);
   const [turnAnnounce, setTurnAnnounce] = useState<{ turn: number; isPlayer: boolean } | null>(null);
+  const [cardDetail, setCardDetail] = useState<CardData | null>(null);
 
   const enemyCancelRef = useRef(false);
 
@@ -1151,23 +1331,6 @@ export default function DeckBattle() {
             background: "linear-gradient(180deg, rgba(239,68,68,0.04) 0%, rgba(239,68,68,0.02) 100%)",
           }}
         >
-          {/* Yu-Gi-Oh-style card zones — enemy side (red) */}
-          <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-            <div className="flex gap-2.5">
-              {Array.from({ length: MAX_BOARD_SIZE }).map((_, i) => (
-                <div key={i}
-                  className="w-[78px] h-[104px] rounded-lg flex items-center justify-center"
-                  style={{
-                    background: "linear-gradient(145deg, rgba(239,68,68,0.07) 0%, rgba(120,20,20,0.05) 100%)",
-                    border: "1px solid rgba(239,68,68,0.22)",
-                    boxShadow: "inset 0 0 12px rgba(239,68,68,0.06)",
-                  }}
-                >
-                  <div className="w-6 h-6 rounded-full border border-rose-800/40 opacity-30" />
-                </div>
-              ))}
-            </div>
-          </div>
           <BoardRow
             minions={enemy.board}
             isEnemy={true}
@@ -1175,6 +1338,7 @@ export default function DeckBattle() {
             attackingId={attackAnim?.fromEnemy && attackAnim.phase === "charging" ? attackAnim.attackerId : null}
             hitId={attackAnim && !attackAnim.fromEnemy && attackAnim.phase === "impact" && !attackAnim.targetIsHero ? attackAnim.targetId : null}
             onEnemyMinionClick={game.selectMode === "minion-selected" && !attackAnim && !game.isEnemyThinking ? handleEnemyMinionClick : undefined}
+            onDetail={setCardDetail}
           />
         </motion.div>
       </div>
@@ -1282,23 +1446,6 @@ export default function DeckBattle() {
             background: "linear-gradient(0deg, rgba(168,85,247,0.04) 0%, rgba(168,85,247,0.02) 100%)",
           }}
         >
-          {/* Yu-Gi-Oh-style card zones — player side (purple) */}
-          <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-            <div className="flex gap-2.5">
-              {Array.from({ length: MAX_BOARD_SIZE }).map((_, i) => (
-                <div key={i}
-                  className="w-[78px] h-[104px] rounded-lg flex items-center justify-center"
-                  style={{
-                    background: "linear-gradient(215deg, rgba(168,85,247,0.07) 0%, rgba(60,20,120,0.05) 100%)",
-                    border: "1px solid rgba(168,85,247,0.22)",
-                    boxShadow: "inset 0 0 12px rgba(168,85,247,0.06)",
-                  }}
-                >
-                  <div className="w-6 h-6 rounded-full border border-violet-700/40 opacity-30" />
-                </div>
-              ))}
-            </div>
-          </div>
           <BoardRow
             minions={player.board}
             isEnemy={false}
@@ -1310,6 +1457,7 @@ export default function DeckBattle() {
                 ? handlePlayerMinionClick
                 : undefined
             }
+            onDetail={setCardDetail}
           />
         </motion.div>
 
@@ -1404,11 +1552,23 @@ export default function DeckBattle() {
                 isSelected={game.selectedCardIdx === i}
                 canPlay={canPlay}
                 onClick={() => handleCardClick(i)}
+                onDetail={setCardDetail}
               />
             );
           })}
         </AnimatePresence>
       </div>
+
+      {/* ══ CARD DETAIL MODAL ════════════════════════════════════════════════════ */}
+      <AnimatePresence>
+        {cardDetail && (
+          <CardDetailModal
+            key="card-detail"
+            card={cardDetail}
+            onClose={() => setCardDetail(null)}
+          />
+        )}
+      </AnimatePresence>
 
       {/* ══ COLLAPSIBLE BATTLE LOG PANEL (bottom-right) ══════════════════════════ */}
       <div className="fixed bottom-4 right-4 z-50 flex flex-col items-end gap-0">
