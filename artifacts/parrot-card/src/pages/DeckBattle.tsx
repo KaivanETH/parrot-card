@@ -761,7 +761,7 @@ export default function DeckBattle() {
 
   // Play turn-start sound when it becomes player's turn
   useEffect(() => {
-    if (game.isPlayerTurn && !game.isEnemyThinking && game.phase === "battle" && game.turn > 1) {
+    if (game.isPlayerTurn && !game.isEnemyThinking && game.phase === "playing" && game.turn > 1) {
       playTurnStart();
     }
   }, [game.isPlayerTurn, game.turn]);
@@ -783,23 +783,23 @@ export default function DeckBattle() {
 
   // Turn announcement banner — fires on every turn change
   useEffect(() => {
-    if (game.phase !== "battle") return;
+    if (game.phase !== "playing") return;
     setTurnAnnounce({ turn: game.turn, isPlayer: game.isPlayerTurn });
-    const t = setTimeout(() => setTurnAnnounce(null), 1400);
-    return () => clearTimeout(t);
+    const hideTimer = setTimeout(() => setTurnAnnounce(null), 2000);
+    return () => clearTimeout(hideTimer);
   }, [game.turn, game.isPlayerTurn]);
 
   // ── Turn countdown timer ──────────────────────────────────────────────────
   // Reset timer whenever it becomes the player's turn
   useEffect(() => {
-    if (game.isPlayerTurn && !game.isEnemyThinking && game.phase === "battle") {
+    if (game.isPlayerTurn && !game.isEnemyThinking && game.phase === "playing") {
       setTurnTimeLeft(TURN_SECONDS);
     }
   }, [game.isPlayerTurn, game.isEnemyThinking, game.turn, game.phase]);
 
   // Tick down every second
   useEffect(() => {
-    if (!game.isPlayerTurn || game.isEnemyThinking || game.phase !== "battle") return;
+    if (!game.isPlayerTurn || game.isEnemyThinking || game.phase !== "playing") return;
     const id = setInterval(() => {
       setTurnTimeLeft((t) => {
         if (t <= 1) {
@@ -989,6 +989,16 @@ export default function DeckBattle() {
   const canAttackHero = !!game.selectedMinionId && !hasTauntOnEnemy;
   const canEndTurn = game.isPlayerTurn && !game.isEnemyThinking;
 
+  // ── Timer visuals (computed once, used in JSX) ────────────────────────────
+  const showTimer = game.isPlayerTurn && !game.isEnemyThinking && game.phase === "playing";
+  const timerPct = turnTimeLeft / TURN_SECONDS;
+  const timerCritical = turnTimeLeft <= 3;
+  const timerUrgent = turnTimeLeft <= 6;
+  const timerBarColor = timerCritical
+    ? "rgba(239,68,68,1)" : timerUrgent ? "rgba(251,146,60,1)" : "rgba(52,211,153,1)";
+  const timerGlowColor = timerCritical
+    ? "rgba(239,68,68,0.9)" : timerUrgent ? "rgba(251,146,60,0.6)" : "rgba(52,211,153,0.4)";
+
   return (
     <div
       className="h-screen flex flex-col overflow-hidden select-none relative"
@@ -1014,11 +1024,11 @@ export default function DeckBattle() {
         {turnAnnounce && (
           <motion.div
             key={`turn-${turnAnnounce.turn}-${turnAnnounce.isPlayer}`}
-            initial={{ opacity: 0, scale: 0.75, y: -16 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 1.1, y: 10 }}
-            transition={{ duration: 0.35, ease: "backOut" }}
-            className="absolute inset-0 flex items-center justify-center pointer-events-none z-50"
+            initial={{ opacity: 0, scale: 0.7 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 1.05 }}
+            transition={{ duration: 0.25, ease: "backOut" }}
+            className="fixed inset-0 flex items-center justify-center pointer-events-none z-50"
           >
             <div className={[
               "flex flex-col items-center gap-1 px-12 py-5 rounded-2xl border backdrop-blur-sm",
@@ -1043,51 +1053,45 @@ export default function DeckBattle() {
         )}
       </AnimatePresence>
 
-      {/* ══ FLOATING TIMER (top-center) ════════════════════════════════════════ */}
-      <AnimatePresence>
-        {game.isPlayerTurn && !game.isEnemyThinking && game.phase === "battle" && (() => {
-          const pct = turnTimeLeft / TURN_SECONDS;
-          const urgent = turnTimeLeft <= 5;
-          const critical = turnTimeLeft <= 3;
-          const barColor = critical ? "rgba(239,68,68,1)" : urgent ? "rgba(251,146,60,1)" : "rgba(52,211,153,1)";
-          const glowColor = critical ? "rgba(239,68,68,0.8)" : urgent ? "rgba(251,146,60,0.6)" : "rgba(52,211,153,0.4)";
-          return (
+      {/* ══ TIMER ROW (top, in-flow) ════════════════════════════════════════════ */}
+      <div
+        className="flex-shrink-0 flex items-center justify-center gap-3 z-20 relative"
+        style={{
+          height: 40,
+          background: showTimer
+            ? "linear-gradient(90deg, transparent, rgba(10,5,30,0.85) 20%, rgba(10,5,30,0.85) 80%, transparent)"
+            : "transparent",
+          borderBottom: showTimer ? `1px solid ${timerBarColor}44` : "none",
+        }}
+      >
+        {showTimer && (
+          <>
             <motion.div
-              key="float-timer"
-              initial={{ opacity: 0, y: -20 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -20 }}
-              className="absolute top-3 left-1/2 -translate-x-1/2 z-40 flex items-center gap-2.5 px-4 py-2 rounded-full border backdrop-blur-sm pointer-events-none"
-              style={{
-                background: "rgba(10,5,20,0.85)",
-                borderColor: barColor,
-                boxShadow: `0 0 14px ${glowColor}`,
-              }}
+              animate={timerCritical ? { scale: [1, 1.35, 1] } : {}}
+              transition={{ repeat: Infinity, duration: 0.45 }}
             >
-              <motion.div animate={critical ? { scale: [1, 1.3, 1] } : {}} transition={{ repeat: Infinity, duration: 0.5 }}>
-                <Timer size={12} style={{ color: barColor }} />
-              </motion.div>
-              <div className="relative w-28 h-2 rounded-full overflow-hidden bg-zinc-800">
-                <motion.div
-                  className="absolute left-0 top-0 h-full rounded-full"
-                  style={{ background: barColor, boxShadow: `0 0 6px ${glowColor}` }}
-                  animate={{ width: `${pct * 100}%` }}
-                  transition={{ duration: 0.9, ease: "linear" }}
-                />
-              </div>
-              <motion.span
-                key={turnTimeLeft}
-                initial={{ opacity: 0, y: -3 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="font-game tabular-nums text-xs w-4 text-right"
-                style={{ color: barColor }}
-              >
-                {turnTimeLeft}
-              </motion.span>
+              <Timer size={15} style={{ color: timerBarColor }} />
             </motion.div>
-          );
-        })()}
-      </AnimatePresence>
+            <div
+              className="relative h-3 rounded-full overflow-hidden"
+              style={{ width: 180, background: "rgba(30,20,50,0.9)", border: "1px solid rgba(255,255,255,0.1)" }}
+            >
+              <motion.div
+                className="absolute left-0 top-0 h-full rounded-full"
+                style={{ background: timerBarColor, boxShadow: `0 0 10px ${timerGlowColor}` }}
+                animate={{ width: `${timerPct * 100}%` }}
+                transition={{ duration: 0.95, ease: "linear" }}
+              />
+            </div>
+            <span
+              className="font-game tabular-nums text-base font-bold w-6 text-right leading-none"
+              style={{ color: timerBarColor, textShadow: `0 0 10px ${timerGlowColor}` }}
+            >
+              {turnTimeLeft}
+            </span>
+          </>
+        )}
+      </div>
 
       {/* ══ FLYING CARD OVERLAY ════════════════════════════════════════════════ */}
       <AnimatePresence>
