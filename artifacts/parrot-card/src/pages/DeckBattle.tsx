@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
 import { ArrowLeft, Swords, RotateCcw, Trophy, Skull, ChevronRight, Zap, ScrollText, X, ChevronUp, Coins, Timer, ChevronDown, Volume2, VolumeX, Share2 } from "lucide-react";
@@ -182,6 +183,56 @@ const KEYWORD_LABEL: Record<string, { label: string; color: string }> = {
   "Direct Strike": { label: "⚡ DIRECT STRIKE", color: "text-cyan-300" },
 };
 
+const KEYWORD_TOOLTIP: Record<string, string> = {
+  "Direct Strike": "This minion can attack the enemy hero directly, bypassing their board.",
+};
+
+// ─── Keyword Tooltip ──────────────────────────────────────────────────────────
+function KeywordTooltip({ keyword, children }: { keyword: string; children: React.ReactNode }) {
+  const tooltipText = KEYWORD_TOOLTIP[keyword];
+  const triggerRef = useRef<HTMLSpanElement>(null);
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
+
+  if (!tooltipText) return <>{children}</>;
+
+  const show = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    setPos({ x: rect.left + rect.width / 2, y: rect.top });
+  };
+  const hide = () => setPos(null);
+
+  return (
+    <span ref={triggerRef} onMouseEnter={show} onMouseLeave={hide} className="relative cursor-default">
+      {children}
+      {pos && createPortal(
+        <div
+          style={{
+            position: "fixed",
+            left: pos.x,
+            top: pos.y - 10,
+            transform: "translate(-50%, -100%)",
+            zIndex: 9999,
+            pointerEvents: "none",
+          }}
+        >
+          <motion.div
+            initial={{ opacity: 0, y: 4, scale: 0.95 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.12 }}
+            className="bg-zinc-950 border border-cyan-500/60 text-cyan-200 text-xs font-bold px-3 py-1.5 rounded-xl shadow-[0_0_16px_rgba(34,211,238,0.25)] whitespace-nowrap max-w-[220px] text-center leading-snug"
+          >
+            {tooltipText}
+            <div className="absolute left-1/2 -translate-x-1/2 top-full w-0 h-0 border-l-[5px] border-r-[5px] border-t-[5px] border-l-transparent border-r-transparent border-t-cyan-500/60" />
+          </motion.div>
+        </div>,
+        document.body
+      )}
+    </span>
+  );
+}
+
 // ─── Card Detail Modal ────────────────────────────────────────────────────────
 function CardDetailModal({ card, onClose }: { card: CardData; onClose: () => void }) {
   const base = import.meta.env.BASE_URL;
@@ -253,9 +304,11 @@ function CardDetailModal({ card, onClose }: { card: CardData; onClose: () => voi
         {keywords.length > 0 && (
           <div className="flex flex-wrap gap-1 justify-center px-4 pb-2">
             {keywords.map((kw) => (
-              <span key={kw} className={`text-[10px] font-black tracking-tight px-2 py-0.5 rounded-full bg-black/40 ${KEYWORD_LABEL[kw].color}`}>
-                {KEYWORD_LABEL[kw].label}
-              </span>
+              <KeywordTooltip key={kw} keyword={kw}>
+                <span className={`text-[10px] font-black tracking-tight px-2 py-0.5 rounded-full bg-black/40 ${KEYWORD_LABEL[kw].color} ${kw === "Direct Strike" ? "ring-1 ring-cyan-500/50" : ""}`}>
+                  {KEYWORD_LABEL[kw].label}
+                </span>
+              </KeywordTooltip>
             ))}
           </div>
         )}
@@ -414,9 +467,11 @@ function MinionToken({
           <div className="flex flex-col items-center flex-1 mx-0.5">
             <span className="text-[7px] text-white/80 font-bold font-game truncate max-w-[44px]">{minion.card.name}</span>
             {keywords.map((kw) => (
-              <span key={kw} className={`text-[5.5px] font-black tracking-tight leading-none ${KEYWORD_LABEL[kw].color}`}>
-                {KEYWORD_LABEL[kw].label}
-              </span>
+              <KeywordTooltip key={kw} keyword={kw}>
+                <span className={`text-[5.5px] font-black tracking-tight leading-none ${KEYWORD_LABEL[kw].color}`}>
+                  {KEYWORD_LABEL[kw].label}
+                </span>
+              </KeywordTooltip>
             ))}
           </div>
           <div className={`w-6 h-6 rounded-full border flex items-center justify-center ${
@@ -597,7 +652,9 @@ function HandCard({
           {card.tier === "rare" && <p className="text-[6px] text-amber-400 font-black text-center tracking-tight leading-none">🛡TAUNT</p>}
           {card.tier === "legendary" && <p className="text-[6px] text-pink-400 font-black text-center tracking-tight leading-none">♥LIFESTEAL</p>}
           {card.tier === "legendary" && HERO_ATTACKER_IDS.has(card.characterId) && (
-            <p className="text-[6px] text-cyan-300 font-black text-center tracking-tight leading-none">⚡DIRECT STRIKE</p>
+            <KeywordTooltip keyword="Direct Strike">
+              <p className="text-[6px] text-cyan-300 font-black text-center tracking-tight leading-none">⚡DIRECT STRIKE</p>
+            </KeywordTooltip>
           )}
         </div>
 
