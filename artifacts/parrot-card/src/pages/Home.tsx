@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { Link } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
-import { Swords, BookOpen, Trophy, Zap } from "lucide-react";
+import { Swords, BookOpen, Trophy, Zap, User } from "lucide-react";
 import { ALL_CARDS } from "@/data/cards";
 import { getHandle, saveHandle } from "@/lib/leaderboard";
 
@@ -112,6 +112,15 @@ export default function Home() {
             >
               <Trophy size={14} />
               <span className="text-[10px] font-bold tracking-wider font-game">RANKS</span>
+            </motion.div>
+          </Link>
+          <Link href="/profile">
+            <motion.div
+              whileHover={{ scale: 1.08 }}
+              className="flex items-center gap-1.5 bg-zinc-900 border border-zinc-700 hover:border-violet-400 text-zinc-400 hover:text-violet-400 rounded-xl px-3 py-1.5 cursor-pointer transition-all duration-200"
+            >
+              <User size={14} />
+              <span className="text-[10px] font-bold tracking-wider font-game hidden sm:block">PROFILE</span>
             </motion.div>
           </Link>
         </div>

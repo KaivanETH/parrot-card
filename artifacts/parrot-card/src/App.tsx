@@ -7,6 +7,7 @@ import Collection from "@/pages/Collection";
 import DeckBattle from "@/pages/DeckBattle";
 import DeckBuilder from "@/pages/DeckBuilder";
 import Leaderboard from "@/pages/Leaderboard";
+import Profile from "@/pages/Profile";
 
 const queryClient = new QueryClient();
 
@@ -29,6 +30,7 @@ function Router() {
       <Route path="/deck-builder" component={DeckBuilder} />
       <Route path="/battle" component={DeckBattle} />
       <Route path="/leaderboard" component={Leaderboard} />
+      <Route path="/profile" component={Profile} />
       <Route component={NotFound} />
     </Switch>
   );

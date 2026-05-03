@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
-import { ArrowLeft, Swords, RotateCcw, Trophy, Skull, ChevronRight, Zap, ScrollText, X, ChevronUp, Coins, Timer, ChevronDown, Volume2, VolumeX, Share2 } from "lucide-react";
+import { ArrowLeft, Swords, RotateCcw, Trophy, Skull, ChevronRight, Zap, ScrollText, X, ChevronUp, Coins, Timer, ChevronDown, Volume2, VolumeX, Share2, User } from "lucide-react";
 import { getHandle, saveHandle, saveResult, getRank, getEntry } from "@/lib/leaderboard";
 import { HERO_ATTACKER_IDS, Difficulty, DIFFICULTY_CONFIGS } from "@/data/deckGameLogic";
 import {
@@ -920,9 +920,9 @@ function GameOverScreen({ game, onReset, timeBonus, difficulty }: { game: GameSt
     const h = getHandle();
     if (h) {
       savedRef.current = true;
-      saveResult(h, won, xp);
+      saveResult(h, won, xp, squad);
     }
-  }, [won, isDraw, xp]);
+  }, [won, isDraw, xp, squad]);
 
   const handleSaveHandle = () => {
     if (!handleInput.trim()) return;
@@ -932,7 +932,7 @@ function GameOverScreen({ game, onReset, timeBonus, difficulty }: { game: GameSt
     setShowHandleInput(false);
     if (!savedRef.current && !isDraw) {
       savedRef.current = true;
-      saveResult(h, won, xp);
+      saveResult(h, won, xp, squad);
     }
   };
 
@@ -1197,6 +1197,14 @@ function GameOverScreen({ game, onReset, timeBonus, difficulty }: { game: GameSt
                     className="flex items-center gap-1 text-yellow-400 hover:text-yellow-300 text-[10px] font-game tracking-widest transition-colors"
                   >
                     <Trophy size={11} /> RANKS
+                  </motion.button>
+                </Link>
+                <Link href="/profile">
+                  <motion.button
+                    whileHover={{ scale: 1.08 }} whileTap={{ scale: 0.95 }}
+                    className="flex items-center gap-1 text-violet-400 hover:text-violet-300 text-[10px] font-game tracking-widest transition-colors"
+                  >
+                    <User size={11} /> PROFILE
                   </motion.button>
                 </Link>
               </div>

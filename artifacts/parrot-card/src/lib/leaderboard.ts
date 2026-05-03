@@ -11,6 +11,7 @@ export interface LeaderboardEntry {
   totalScore: number;
   gamesPlayed: number;
   lastPlayed: number;
+  squadBalance: number;
 }
 
 const COLLECTION = "leaderboard";
@@ -43,7 +44,7 @@ function getLocalLeaderboard(): LeaderboardEntry[] {
   }
 }
 
-function saveLocalEntry(handle: string, won: boolean, score: number): void {
+function saveLocalEntry(handle: string, won: boolean, score: number, squad: number): void {
   const entries = getLocalLeaderboard();
   const idx = entries.findIndex((e) => e.handle.toLowerCase() === handle.toLowerCase());
   if (idx >= 0) {
@@ -53,10 +54,11 @@ function saveLocalEntry(handle: string, won: boolean, score: number): void {
       losses: entries[idx].losses + (won ? 0 : 1),
       totalScore: entries[idx].totalScore + score,
       gamesPlayed: entries[idx].gamesPlayed + 1,
+      squadBalance: (entries[idx].squadBalance ?? 0) + squad,
       lastPlayed: Date.now(),
     };
   } else {
-    entries.push({ handle, wins: won ? 1 : 0, losses: won ? 0 : 1, totalScore: score, gamesPlayed: 1, lastPlayed: Date.now() });
+    entries.push({ handle, wins: won ? 1 : 0, losses: won ? 0 : 1, totalScore: score, gamesPlayed: 1, squadBalance: squad, lastPlayed: Date.now() });
   }
   entries.sort((a, b) => b.totalScore - a.totalScore || b.wins - a.wins);
   try { localStorage.setItem(LB_KEY, JSON.stringify(entries)); } catch { /* quota */ }
@@ -80,11 +82,11 @@ function docId(handle: string): string {
 }
 
 /** Write result to both Firestore (global) and localStorage (local fallback). */
-export function saveResult(handle: string, won: boolean, score: number): void {
+export function saveResult(handle: string, won: boolean, score: number, squad = 0): void {
   if (!handle) return;
 
   // Always write locally for immediate feedback
-  saveLocalEntry(handle, won, score);
+  saveLocalEntry(handle, won, score, squad);
 
   // Write to Firestore (fire-and-forget)
   const ref = doc(db, COLLECTION, docId(handle));
@@ -96,6 +98,7 @@ export function saveResult(handle: string, won: boolean, score: number): void {
           losses: increment(won ? 0 : 1),
           totalScore: increment(score),
           gamesPlayed: increment(1),
+          squadBalance: increment(squad),
           lastPlayed: Date.now(),
         });
       } else {
@@ -105,6 +108,7 @@ export function saveResult(handle: string, won: boolean, score: number): void {
           losses: won ? 0 : 1,
           totalScore: score,
           gamesPlayed: 1,
+          squadBalance: squad,
           lastPlayed: Date.now(),
         });
       }
@@ -137,6 +141,7 @@ export function subscribeLeaderboard(
           totalScore: data.totalScore ?? 0,
           gamesPlayed: data.gamesPlayed ?? 0,
           lastPlayed: data.lastPlayed ?? 0,
+          squadBalance: data.squadBalance ?? 0,
         };
       });
       callback(entries, false);
