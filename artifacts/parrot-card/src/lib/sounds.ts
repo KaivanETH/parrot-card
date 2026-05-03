@@ -242,7 +242,7 @@ export function playTauntBlock(): void {
 }
 
 // ── Background Music ──────────────────────────────────────────────────────────
-// Ambient drone layered with a slow arpeggio
+// Upbeat chiptune: square melody + sawtooth bass + kick + hi-hat + chord stabs
 
 export function startBackgroundMusic(): void {
   if (_bgRunning || _muted) return;
@@ -253,77 +253,149 @@ export function startBackgroundMusic(): void {
   // Fade in
   bg.gain.cancelScheduledValues(c.currentTime);
   bg.gain.setValueAtTime(bg.gain.value, c.currentTime);
-  bg.gain.linearRampToValueAtTime(0.18, c.currentTime + 2.5);
+  bg.gain.linearRampToValueAtTime(0.22, c.currentTime + 1.2);
 
-  // Low drone oscillators
-  const drones: [number, OscillatorType][] = [
-    [55, "sawtooth"],
-    [82.5, "sine"],
-    [110, "triangle"],
+  const BPM = 134;
+  const beat = 60 / BPM;   // ~0.448 s per quarter note
+  const half = beat / 2;   // 8th note ~0.224 s
+
+  // C major pentatonic melody (two 8-bar phrases)
+  const melodyNotes = [
+    523, 659, 784, 659, 523, 784, 880, 784,
+    659, 523, 659, 784, 659, 523, 392, 523,
+    698, 880, 1047, 880, 698, 880, 784, 698,
+    659, 523, 659, 784, 523, 392, 523, 659,
   ];
 
-  drones.forEach(([freq, type]) => {
+  // Bass: root notes (C2/G2/F2/G2 cycling per bar)
+  const bassNotes = [131, 131, 175, 175, 175, 175, 131, 131];
+
+  // Chord stabs every 4 beats
+  const chords = [
+    [261, 329, 392],  // C maj
+    [349, 440, 523],  // F maj
+    [392, 494, 587],  // G maj
+    [261, 329, 392],  // C maj
+  ];
+
+  let melodyStep = 0;
+  let bassStep = 0;
+  let chordStep = 0;
+  let tick = 0;
+
+  function schedNote(freq: number, gain: number, dur: number, type: OscillatorType, t: number) {
     const osc = c.createOscillator();
+    const g = c.createGain();
     osc.type = type;
     osc.frequency.value = freq;
-
-    // Gentle LFO on frequency for movement
-    const lfo = c.createOscillator();
-    lfo.frequency.value = 0.07;
-    const lfoGain = c.createGain();
-    lfoGain.gain.value = 0.8;
-    lfo.connect(lfoGain);
-    lfoGain.connect(osc.frequency);
-    lfo.start();
-    _bgNodes.push(lfo, lfoGain);
-
-    const filter = c.createBiquadFilter();
-    filter.type = "lowpass";
-    filter.frequency.value = 400;
-    filter.Q.value = 1.2;
-
-    const g = c.createGain();
-    g.gain.value = type === "sawtooth" ? 0.4 : 0.6;
-
-    osc.connect(filter);
-    filter.connect(g);
-    g.connect(bg);
-    osc.start();
-    _bgNodes.push(osc, filter, g);
-  });
-
-  // Slow rhythmic pulse on the gain for a breathing effect
-  const pulseOsc = c.createOscillator();
-  pulseOsc.frequency.value = 0.12;
-  const pulseGain = c.createGain();
-  pulseGain.gain.value = 0.06;
-  pulseOsc.connect(pulseGain);
-  pulseGain.connect(bg.gain);
-  pulseOsc.start();
-  _bgNodes.push(pulseOsc, pulseGain);
-
-  // Sparse high melodic arpeggio
-  const arpeggioNotes = [220, 277, 330, 415, 330, 277];
-  let step = 0;
-  function scheduleArp() {
-    if (!_bgRunning) return;
-    const freq = arpeggioNotes[step % arpeggioNotes.length];
-    const osc = c.createOscillator();
-    osc.type = "sine";
-    osc.frequency.value = freq;
-    const g = c.createGain();
-    g.gain.setValueAtTime(0, c.currentTime);
-    g.gain.linearRampToValueAtTime(0.07, c.currentTime + 0.08);
-    g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + 0.9);
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.linearRampToValueAtTime(gain, t + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     osc.connect(g);
     g.connect(bg);
-    osc.start();
-    osc.stop(c.currentTime + 0.9);
-    step++;
-    const tid = setTimeout(scheduleArp, 1400 + Math.random() * 600);
+    osc.start(t);
+    osc.stop(t + dur + 0.02);
+  }
+
+  function schedKick(t: number) {
+    const osc = c.createOscillator();
+    const g = c.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(160, t);
+    osc.frequency.exponentialRampToValueAtTime(40, t + 0.14);
+    g.gain.setValueAtTime(0.55, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+    osc.connect(g);
+    g.connect(bg);
+    osc.start(t);
+    osc.stop(t + 0.25);
+  }
+
+  function schedHat(t: number, open = false) {
+    const bufSize = Math.floor(c.sampleRate * (open ? 0.12 : 0.04));
+    const buf = c.createBuffer(1, bufSize, c.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufSize; i++) data[i] = Math.random() * 2 - 1;
+    const src = c.createBufferSource();
+    src.buffer = buf;
+    const hp = c.createBiquadFilter();
+    hp.type = "highpass";
+    hp.frequency.value = 8000;
+    const g = c.createGain();
+    const vol = open ? 0.09 : 0.06;
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + (open ? 0.12 : 0.04));
+    src.connect(hp);
+    hp.connect(g);
+    g.connect(bg);
+    src.start(t);
+    src.stop(t + (open ? 0.14 : 0.06));
+  }
+
+  function schedSnare(t: number) {
+    // Short noise burst + tone blend
+    const bufSize = Math.floor(c.sampleRate * 0.08);
+    const buf = c.createBuffer(1, bufSize, c.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufSize; i++) data[i] = Math.random() * 2 - 1;
+    const src = c.createBufferSource();
+    src.buffer = buf;
+    const bp = c.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.value = 1800;
+    bp.Q.value = 0.7;
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.28, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(bg);
+    src.start(t);
+    src.stop(t + 0.1);
+    schedNote(180, 0.06, 0.06, "triangle", t);
+  }
+
+  function loop() {
+    if (!_bgRunning) return;
+    const t = c.currentTime + 0.08; // small look-ahead
+
+    // Melody — 8th note per tick
+    schedNote(
+      melodyNotes[melodyStep % melodyNotes.length],
+      0.13,
+      half * 0.75,
+      "square",
+      t,
+    );
+    melodyStep++;
+
+    // Bass — quarter note (every 2 ticks)
+    if (tick % 2 === 0) {
+      schedNote(bassNotes[bassStep % bassNotes.length], 0.22, beat * 0.65, "sawtooth", t);
+      bassStep++;
+    }
+
+    // Drum pattern (per 8th note tick within a 4-beat bar = 8 ticks)
+    const pos = tick % 8;
+    if (pos === 0) { schedKick(t); }                   // beat 1
+    if (pos === 2) { schedSnare(t); }                  // beat 2
+    if (pos === 4) { schedKick(t); }                   // beat 3
+    if (pos === 6) { schedSnare(t); }                  // beat 4
+    schedHat(t, pos % 4 === 2);                        // open hat on off-beats
+
+    // Chord stab every full bar (8 ticks)
+    if (tick % 8 === 0) {
+      const ch = chords[chordStep % chords.length];
+      ch.forEach(f => schedNote(f, 0.055, beat * 1.6, "sine", t + beat * 0.5));
+      chordStep++;
+    }
+
+    tick++;
+    const tid = setTimeout(loop, half * 1000 - 80);
     _bgNodes.push({ disconnect: () => clearTimeout(tid) } as unknown as AudioNode);
   }
-  setTimeout(scheduleArp, 1500);
+
+  setTimeout(loop, 400);
 }
 
 export function stopBackgroundMusic(): void {

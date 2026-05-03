@@ -154,8 +154,8 @@
 
 /* Game-specific utility classes */
 .font-game {
-  font-family: 'Bangers', cursive;
-  letter-spacing: 0.05em;
+  font-family: 'Lilita One', cursive;
+  letter-spacing: 0.02em;
 }
 
 .tier-common {
