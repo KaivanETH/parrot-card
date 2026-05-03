@@ -79,14 +79,16 @@ function ManaCrystals({ mana, maxMana }: { mana: number; maxMana: number }) {
 
 // ─── Hero Portrait ────────────────────────────────────────────────────────────
 function HeroPortrait({
-  image, hp, maxHP, armor, isEnemy, isTargetable, isHit, onClick,
+  image, hp, maxHP, armor, isEnemy, isTargetable, isHit, onClick, burnTurns, burnDmg,
 }: {
   image: string; hp: number; maxHP: number; armor: number;
   isEnemy: boolean; isTargetable?: boolean; isHit?: boolean; onClick?: () => void;
+  burnTurns?: number; burnDmg?: number;
 }) {
   const toSrc = useBasePath();
   const hpPct = Math.max(0, (hp / maxHP) * 100);
   const isLow = hp <= 10;
+  const isBurning = (burnTurns ?? 0) > 0;
 
   return (
     <motion.div
@@ -102,6 +104,7 @@ function HeroPortrait({
         className={[
           "relative w-20 h-20 rounded-full border-4 overflow-hidden transition-all duration-200",
           isEnemy ? "border-rose-500" : "border-emerald-500",
+          isBurning ? "shadow-[0_0_20px_rgba(251,146,60,0.7)]" : "",
           isTargetable ? "border-pink-400 shadow-[0_0_24px_rgba(236,72,153,0.9)]" : "",
           isHit ? "border-red-400 shadow-[0_0_30px_rgba(239,68,68,0.9)]" : "",
         ].join(" ")}
@@ -113,6 +116,13 @@ function HeroPortrait({
             initial={{ opacity: 1 }}
             animate={{ opacity: 0 }}
             transition={{ duration: 0.35 }}
+          />
+        )}
+        {isBurning && !isHit && (
+          <motion.div
+            className="absolute inset-0 bg-orange-500/20"
+            animate={{ opacity: [0.2, 0.45, 0.2] }}
+            transition={{ repeat: Infinity, duration: 0.9 }}
           />
         )}
         {isTargetable && !isHit && (
@@ -138,8 +148,8 @@ function HeroPortrait({
         />
       </div>
 
-      {/* HP number */}
-      <div className="flex items-center gap-1">
+      {/* HP number + burn badge */}
+      <div className="flex items-center gap-1 flex-wrap justify-center">
         <motion.span
           key={hp}
           animate={{ scale: [1.3, 1] }}
@@ -149,6 +159,16 @@ function HeroPortrait({
           {hp}
         </motion.span>
         {armor > 0 && <span className="text-xs text-blue-300 font-bold">🛡{armor}</span>}
+        {isBurning && (
+          <motion.span
+            className="text-[10px] font-black text-orange-400 bg-orange-950/80 border border-orange-500/50 px-1 rounded"
+            animate={{ opacity: [1, 0.6, 1] }}
+            transition={{ repeat: Infinity, duration: 0.8 }}
+            title={`Burning! ${burnDmg} dmg/turn for ${burnTurns} more turns`}
+          >
+            🔥{burnTurns}
+          </motion.span>
+        )}
       </div>
     </motion.div>
   );
@@ -181,10 +201,12 @@ const KEYWORD_LABEL: Record<string, { label: string; color: string }> = {
   Lifesteal: { label: "♥ LIFESTEAL", color: "text-pink-400" },
   "Divine Shield": { label: "✦ DIVINE SHIELD", color: "text-blue-300" },
   "Direct Strike": { label: "⚡ DIRECT STRIKE", color: "text-cyan-300" },
+  Burn: { label: "🔥 BURN", color: "text-orange-400" },
 };
 
 const KEYWORD_TOOLTIP: Record<string, string> = {
   "Direct Strike": "Can attack the enemy hero directly even when they have minions on board. Other minions must clear the board first.",
+  Burn: "When this minion attacks the enemy hero, it ignites them — dealing 2 damage at the start of each of their next 3 turns.",
 };
 
 // ─── Keyword Tooltip ──────────────────────────────────────────────────────────
@@ -249,6 +271,7 @@ function CardDetailModal({ card, onClose }: { card: CardData; onClose: () => voi
     if (card.characterId === 4) keywords.push("Divine Shield");
     if (HERO_ATTACKER_IDS.has(card.characterId)) keywords.push("Direct Strike");
   }
+  if (card.characterId === 8) keywords.push("Burn");
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
@@ -397,6 +420,7 @@ function MinionToken({
   if (minion.hasLifesteal) keywords.push("Lifesteal");
   if (minion.isDivineShield) keywords.push("Divine Shield");
   if (minion.canAttackHero) keywords.push("Direct Strike");
+  if (minion.hasBurn) keywords.push("Burn");
 
   // Deterministic float timing so each minion bobs at a slightly different rate
   const seed = minion.instanceId.charCodeAt(minion.instanceId.length - 1) % 7;
@@ -1664,6 +1688,8 @@ export default function DeckBattle() {
             isTargetable={canAttackHero}
             isHit={!!(attackAnim && !attackAnim.fromEnemy && attackAnim.phase === "impact" && attackAnim.targetIsHero)}
             onClick={canAttackHero ? handleAttackHero : undefined}
+            burnTurns={enemy.burnTurns}
+            burnDmg={enemy.burnDmg}
           />
 
           {/* Enemy hand */}
@@ -1843,6 +1869,8 @@ export default function DeckBattle() {
             armor={player.armor}
             isEnemy={false}
             isHit={!!(attackAnim?.fromEnemy && attackAnim.phase === "impact" && attackAnim.targetIsHero)}
+            burnTurns={player.burnTurns}
+            burnDmg={player.burnDmg}
           />
 
           {/* Status message */}

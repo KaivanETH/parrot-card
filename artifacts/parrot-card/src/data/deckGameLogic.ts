@@ -29,6 +29,7 @@ export interface BoardMinion {
   hasLifesteal: boolean;
   isDivineShield: boolean;
   canAttackHero: boolean;
+  hasBurn: boolean;
   poisoned: boolean;
   poisonTurns: number;
 }
@@ -44,6 +45,8 @@ export interface HeroState {
   board: BoardMinion[];
   heroImage: string;
   heroName: string;
+  burnDmg: number;   // damage per burn tick (0 = not burning)
+  burnTurns: number; // ticks remaining
 }
 
 export type Difficulty = "easy" | "normal" | "hard";
@@ -199,6 +202,7 @@ function createMinion(card: CardData): BoardMinion {
     hasLifesteal: card.tier === "legendary",
     isDivineShield: card.tier === "legendary" && card.characterId === 4,
     canAttackHero: card.tier === "legendary" && HERO_ATTACKER_IDS.has(card.characterId),
+    hasBurn: card.characterId === 8, // Flame Baller applies burn on hero attacks
     poisoned: false,
     poisonTurns: 0,
   };
@@ -233,6 +237,7 @@ export function createGame(playerDeckIds?: string[], difficulty: Difficulty = "n
     board: [],
     heroImage: heroImages[0],
     heroName: "Royal King",
+    burnDmg: 0, burnTurns: 0,
   };
   let enemy: HeroState = {
     hp: config.enemyHP, maxHP: config.enemyHP, armor: 0,
@@ -242,6 +247,7 @@ export function createGame(playerDeckIds?: string[], difficulty: Difficulty = "n
     board: [],
     heroImage: heroImages[1 + Math.floor(Math.random() * (heroImages.length - 1))],
     heroName: "The Don",
+    burnDmg: 0, burnTurns: 0,
   };
 
   // Starting hands based on difficulty
@@ -428,21 +434,30 @@ export function attackEnemyHero(state: GameState): GameState {
 
   const dmg = Math.max(0, attacker.atk - state.enemy.armor);
   const newArmor = Math.max(0, state.enemy.armor - attacker.atk);
-  const newHP = state.enemy.hp - Math.max(0, attacker.atk - state.enemy.armor);
+  const newHP = state.enemy.hp - dmg;
   const lifestealHeal = attacker.hasLifesteal ? dmg : 0;
   const updatedAttacker = { ...attacker, hasAttacked: true, canAttack: false };
   const playerBoard = state.player.board.map((m) =>
     m.instanceId === attacker.instanceId ? updatedAttacker : m
   );
   const heroLog = `Your ${attacker.card.name} attacks enemy hero for ${attacker.atk} dmg!${lifestealHeal > 0 ? ` ♥ Lifesteal +${lifestealHeal} HP` : ""}`;
+  const newLogs: BattleEntry[] = [...state.logs, entry(heroLog, "player")];
+
+  // Apply burn if attacker is a Flame Baller
+  let newEnemy = { ...state.enemy, hp: newHP, armor: newArmor };
+  if (attacker.hasBurn) {
+    const stackedTurns = newEnemy.burnTurns + 3;
+    newEnemy = { ...newEnemy, burnDmg: 2, burnTurns: stackedTurns };
+    newLogs.push(entry(`🔥 ${attacker.card.name} ignites the enemy hero! (2 dmg/turn × 3 turns)`, "player"));
+  }
 
   const newState: GameState = {
     ...state,
     player: { ...state.player, hp: Math.min(state.player.maxHP, state.player.hp + lifestealHeal), board: playerBoard },
-    enemy: { ...state.enemy, hp: newHP, armor: newArmor },
+    enemy: newEnemy,
     selectedMinionId: null,
     selectMode: "none",
-    logs: [...state.logs, entry(heroLog, "player")],
+    logs: newLogs,
   };
 
   if (newHP <= 0) {
@@ -601,8 +616,24 @@ export function buildEnemyTurnSteps(state: GameState): EnemyTurnStep[] {
   // 1. Start enemy turn: mana ramp + draw
   const newMaxMana = Math.min(10, state.enemy.maxMana + 1);
   const { hero: enemyWithCard, entries: drawEntries } = drawCards(state.enemy, 1, false);
+  // Tick enemy burn at start of their turn
+  const eBurnLogs: BattleEntry[] = [];
+  let eBurnedHP = enemyWithCard.hp;
+  let eBurnTurns = enemyWithCard.burnTurns;
+  let eBurnDmg = enemyWithCard.burnDmg;
+  if (eBurnTurns > 0) {
+    eBurnedHP -= eBurnDmg;
+    eBurnTurns -= 1;
+    const leftStr = eBurnTurns > 0 ? ` (${eBurnTurns} turns left)` : " (burn fades)";
+    eBurnLogs.push(entry(`🔥 Enemy hero takes ${eBurnDmg} burn damage!${leftStr}`, "player"));
+    if (eBurnTurns === 0) eBurnDmg = 0;
+  }
+
   let enemy: HeroState = {
     ...enemyWithCard,
+    hp: eBurnedHP,
+    burnTurns: eBurnTurns,
+    burnDmg: eBurnDmg,
     mana: newMaxMana,
     maxMana: newMaxMana,
     board: enemyWithCard.board.map((m) => {
@@ -611,7 +642,7 @@ export function buildEnemyTurnSteps(state: GameState): EnemyTurnStep[] {
     }),
   };
   let player = { ...state.player };
-  let logs: BattleEntry[] = [...state.logs, entry("⚔️  Enemy turn...", "system"), ...drawEntries];
+  let logs: BattleEntry[] = [...state.logs, entry("⚔️  Enemy turn...", "system"), ...drawEntries, ...eBurnLogs];
 
   const base = (extra?: Partial<GameState>): GameState => ({
     ...state, enemy, player, logs,
@@ -621,6 +652,13 @@ export function buildEnemyTurnSteps(state: GameState): EnemyTurnStep[] {
   });
 
   steps.push({ state: base(), action: "turn-start" });
+
+  // Check if enemy died from burn before they could act
+  if (enemy.hp <= 0) {
+    logs = [...logs, entry("Enemy hero burned to ashes — You win!", "player")];
+    steps.push({ state: base({ phase: "game-over", winner: "player", isEnemyThinking: false }), action: "turn-end" });
+    return steps;
+  }
 
   // Check if enemy is fully exhausted right after drawing
   const startOutcome = checkOutcome(player, enemy);
@@ -706,6 +744,11 @@ export function buildEnemyTurnSteps(state: GameState): EnemyTurnStep[] {
         enemy = { ...enemy, hp: Math.min(enemy.maxHP, enemy.hp + dmg) };
         newLogs.push(entry(`♥ Enemy Lifesteal restores ${dmg} HP!`, "enemy"));
       }
+      if (currentMinion.hasBurn) {
+        const newBurnTurns = player.burnTurns + 3;
+        player = { ...player, burnDmg: 2, burnTurns: newBurnTurns };
+        newLogs.push(entry(`🔥 Enemy ${currentMinion.card.name} ignites your hero! (2 dmg/turn × 3 turns)`, "enemy"));
+      }
       logs = [...logs, ...newLogs];
 
       if (player.hp <= 0) {
@@ -720,7 +763,7 @@ export function buildEnemyTurnSteps(state: GameState): EnemyTurnStep[] {
   const nextTurn = state.turn + 1;
   const nextPlayerMaxMana = Math.min(10, player.maxMana + 1);
   const { hero: playerAfterDraw, entries: playerDrawEntries } = drawCards(player, 1, true);
-  const updatedPlayer: HeroState = {
+  let updatedPlayer: HeroState = {
     ...playerAfterDraw, mana: nextPlayerMaxMana, maxMana: nextPlayerMaxMana,
     board: playerAfterDraw.board.map((m) => {
       const afterPoison = m.poisoned ? { ...m, currentHP: m.currentHP - 1, poisonTurns: m.poisonTurns - 1 } : m;
@@ -728,6 +771,20 @@ export function buildEnemyTurnSteps(state: GameState): EnemyTurnStep[] {
     }),
   };
   logs = [...logs, ...playerDrawEntries, entry(`Turn ${nextTurn}: Your turn!`, "system")];
+
+  // Tick player burn at start of their turn
+  if (updatedPlayer.burnTurns > 0) {
+    const pBurnDmg = updatedPlayer.burnDmg;
+    const pBurnTurns = updatedPlayer.burnTurns - 1;
+    const leftStr = pBurnTurns > 0 ? ` (${pBurnTurns} turns left)` : " (burn fades)";
+    updatedPlayer = { ...updatedPlayer, hp: updatedPlayer.hp - pBurnDmg, burnTurns: pBurnTurns, burnDmg: pBurnTurns === 0 ? 0 : pBurnDmg };
+    logs = [...logs, entry(`🔥 Your hero takes ${pBurnDmg} burn damage!${leftStr}`, "enemy")];
+    if (updatedPlayer.hp <= 0) {
+      logs = [...logs, entry("You burned to ashes — Enemy wins!", "enemy")];
+      steps.push({ state: { ...state, turn: nextTurn, isPlayerTurn: true, player: updatedPlayer, enemy, selectedCardIdx: null, selectedMinionId: null, selectMode: "none", isEnemyThinking: false, logs, phase: "game-over", winner: "enemy" }, action: "turn-end" });
+      return steps;
+    }
+  }
 
   // Exhaustion check: who ran out of all resources?
   const endOutcome = checkOutcome(updatedPlayer, enemy);
