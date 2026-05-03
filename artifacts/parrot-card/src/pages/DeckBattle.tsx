@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { Link } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
-import { ArrowLeft, Swords, RotateCcw, Trophy, Skull, ChevronRight, Zap, ScrollText, X, ChevronUp, Coins, Timer, ChevronDown, Volume2, VolumeX } from "lucide-react";
+import { ArrowLeft, Swords, RotateCcw, Trophy, Skull, ChevronRight, Zap, ScrollText, X, ChevronUp, Coins, Timer, ChevronDown, Volume2, VolumeX, Share2 } from "lucide-react";
+import { getHandle, saveHandle, saveResult, getRank, getEntry } from "@/lib/leaderboard";
 import {
   playCardPlay, playAttack, playMinionDeath, playTurnStart, playEnemyTurnStart,
   playHeroHit, playVictory, playDefeat, playTimerUrgent, playDraw,
@@ -712,6 +713,13 @@ function FlyingEnemyCard({ card }: { card: import("@/data/cards").CardData }) {
   );
 }
 
+// ─── X Icon SVG ──────────────────────────────────────────────────────────────
+const XIcon = ({ size = 14 }: { size?: number }) => (
+  <svg viewBox="0 0 24 24" fill="currentColor" style={{ width: size, height: size }}>
+    <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-4.714-6.231-5.401 6.231H2.744l7.73-8.835L1.254 2.25H8.08l4.259 5.63zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+  </svg>
+);
+
 // ─── Game Over Screen ─────────────────────────────────────────────────────────
 const TURN_SECONDS = 15;
 
@@ -721,6 +729,52 @@ function GameOverScreen({ game, onReset, timeBonus }: { game: GameState; onReset
   const xp = baseXp + (won ? timeBonus : 0);
   const squad = won ? Math.max(1, Math.floor(xp / 15)) : 0;
   const [logOpen, setLogOpen] = useState(false);
+
+  // ── Leaderboard integration ──
+  const [handle, setHandle] = useState(getHandle);
+  const [handleInput, setHandleInput] = useState("");
+  const [showHandleInput, setShowHandleInput] = useState(!getHandle());
+  const savedRef = useRef(false);
+
+  useEffect(() => {
+    if (savedRef.current) return;
+    const h = getHandle();
+    if (h) {
+      savedRef.current = true;
+      saveResult(h, won, xp);
+    }
+  }, [won, xp]);
+
+  const handleSaveHandle = () => {
+    if (!handleInput.trim()) return;
+    saveHandle(handleInput);
+    const h = getHandle();
+    setHandle(h);
+    setShowHandleInput(false);
+    if (!savedRef.current) {
+      savedRef.current = true;
+      saveResult(h, won, xp);
+    }
+  };
+
+  const myEntry = handle ? getEntry(handle) : null;
+  const myRank = handle ? getRank(handle) : -1;
+
+  const shareToX = () => {
+    const gameUrl = window.location.origin + import.meta.env.BASE_URL;
+    const lines = [
+      won
+        ? `🦜 I won in ${game.turn} turns on Parrot Card — The 10K Squad!`
+        : `🦜 Survived ${game.turn} turns on Parrot Card — The 10K Squad!`,
+      handle && myRank > 0
+        ? `🏆 ${handle} — Rank #${myRank} | Score: ${myEntry?.totalScore ?? xp}`
+        : `⚡ +${xp} XP earned`,
+      `⚔️ Play now: ${gameUrl}`,
+      `#ParrotCard #10KSquad #Monad`,
+    ];
+    const text = encodeURIComponent(lines.join("\n"));
+    window.open(`https://x.com/intent/tweet?text=${text}`, "_blank", "noopener,noreferrer");
+  };
 
   return (
     <div className="min-h-screen flex flex-col items-center justify-center gap-6 p-8"
@@ -865,6 +919,77 @@ function GameOverScreen({ game, onReset, timeBonus }: { game: GameState; onReset
           )}
         </AnimatePresence>
       </div>
+
+      {/* ── X Handle + Leaderboard ── */}
+      <motion.div
+        initial={{ opacity: 0, y: 16 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.9 }}
+        className="w-full max-w-xs"
+      >
+        <AnimatePresence mode="wait">
+          {showHandleInput ? (
+            <motion.div
+              key="input"
+              initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+              className="rounded-2xl border px-4 py-3 flex flex-col gap-2"
+              style={{ borderColor: "rgba(168,85,247,0.35)", background: "rgba(30,10,60,0.7)" }}
+            >
+              <p className="text-[10px] font-game tracking-widest text-pink-400 text-center">SET YOUR X HANDLE TO SAVE SCORE</p>
+              <div className="flex gap-2">
+                <div className="relative flex-1">
+                  <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400 text-xs font-bold">@</span>
+                  <input
+                    value={handleInput}
+                    onChange={(e) => setHandleInput(e.target.value.replace(/^@+/, ""))}
+                    onKeyDown={(e) => e.key === "Enter" && handleSaveHandle()}
+                    placeholder="yourhandle"
+                    className="w-full pl-6 pr-2 py-1.5 bg-zinc-900 border border-zinc-700 rounded-lg text-white text-xs focus:outline-none focus:border-pink-500 placeholder-zinc-600 transition-colors"
+                    autoFocus
+                  />
+                </div>
+                <motion.button
+                  whileHover={{ scale: 1.04 }} whileTap={{ scale: 0.96 }}
+                  onClick={handleSaveHandle}
+                  className="bg-pink-600 hover:bg-pink-500 text-white font-game text-[10px] px-3 py-1.5 rounded-lg tracking-wider transition-colors"
+                >SAVE</motion.button>
+              </div>
+              <button onClick={() => setShowHandleInput(false)} className="text-zinc-700 hover:text-zinc-500 text-[9px] text-center transition-colors">skip for now</button>
+            </motion.div>
+          ) : handle ? (
+            <motion.div
+              key="handle"
+              initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+              className="flex items-center justify-between rounded-2xl border px-4 py-2.5"
+              style={{ borderColor: "rgba(168,85,247,0.3)", background: "rgba(30,10,60,0.6)" }}
+            >
+              <div>
+                <p className="text-white font-bold text-sm">{handle}</p>
+                {myRank > 0 && (
+                  <p className="text-zinc-500 text-[10px]">Rank #{myRank} · {myEntry?.wins}W {myEntry?.losses}L · {myEntry?.totalScore} pts</p>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <motion.button
+                  whileHover={{ scale: 1.08 }} whileTap={{ scale: 0.95 }}
+                  onClick={shareToX}
+                  className="flex items-center gap-1.5 bg-zinc-900 border border-zinc-700 hover:border-pink-500 text-zinc-300 hover:text-white text-[10px] font-bold px-3 py-1.5 rounded-xl transition-all"
+                >
+                  <XIcon size={12} /> SHARE
+                </motion.button>
+                <Link href="/leaderboard">
+                  <motion.button
+                    whileHover={{ scale: 1.08 }} whileTap={{ scale: 0.95 }}
+                    className="flex items-center gap-1 text-yellow-400 hover:text-yellow-300 text-[10px] font-game tracking-widest transition-colors"
+                  >
+                    <Trophy size={11} /> RANKS
+                  </motion.button>
+                </Link>
+              </div>
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
+      </motion.div>
 
       <div className="flex gap-4">
         <motion.button
