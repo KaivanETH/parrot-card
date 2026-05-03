@@ -1,7 +1,12 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { Link } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
-import { ArrowLeft, Swords, RotateCcw, Trophy, Skull, ChevronRight, Zap, ScrollText, X, ChevronUp, Coins, Timer, ChevronDown } from "lucide-react";
+import { ArrowLeft, Swords, RotateCcw, Trophy, Skull, ChevronRight, Zap, ScrollText, X, ChevronUp, Coins, Timer, ChevronDown, Volume2, VolumeX } from "lucide-react";
+import {
+  playCardPlay, playAttack, playMinionDeath, playTurnStart, playEnemyTurnStart,
+  playHeroHit, playVictory, playDefeat, playTimerUrgent, playDraw,
+  startBackgroundMusic, stopBackgroundMusic, setMuted, isMuted, resumeContext,
+} from "@/lib/sounds";
 import {
   GameState,
   BoardMinion,
@@ -729,8 +734,51 @@ export default function DeckBattle() {
   const [turnTimeLeft, setTurnTimeLeft] = useState(TURN_SECONDS);
   const [timeBonusTotal, setTimeBonusTotal] = useState(0);
   const timeBonusRef = useRef(0);
+  const [muted, setMutedState] = useState(false);
+  const audioInitRef = useRef(false);
 
   const enemyCancelRef = useRef(false);
+
+  // ── Audio bootstrap ───────────────────────────────────────────────────────
+  // Start background music on first user interaction
+  useEffect(() => {
+    function onFirstClick() {
+      if (audioInitRef.current) return;
+      audioInitRef.current = true;
+      resumeContext();
+      if (!isMuted()) startBackgroundMusic();
+      window.removeEventListener("pointerdown", onFirstClick);
+    }
+    window.addEventListener("pointerdown", onFirstClick);
+    return () => window.removeEventListener("pointerdown", onFirstClick);
+  }, []);
+
+  // Stop background music on unmount
+  useEffect(() => {
+    return () => stopBackgroundMusic();
+  }, []);
+
+  // Play turn-start sound when it becomes player's turn
+  useEffect(() => {
+    if (game.isPlayerTurn && !game.isEnemyThinking && game.phase === "battle" && game.turn > 1) {
+      playTurnStart();
+    }
+  }, [game.isPlayerTurn, game.turn]);
+
+  // Urgent timer tick at ≤4s
+  useEffect(() => {
+    if (game.isPlayerTurn && !game.isEnemyThinking && turnTimeLeft <= 4 && turnTimeLeft > 0) {
+      playTimerUrgent();
+    }
+  }, [turnTimeLeft, game.isPlayerTurn, game.isEnemyThinking]);
+
+  // Victory / Defeat sounds
+  useEffect(() => {
+    if (game.phase === "game-over") {
+      if (game.winner === "player") playVictory();
+      else playDefeat();
+    }
+  }, [game.phase]);
 
   // ── Turn countdown timer ──────────────────────────────────────────────────
   // Reset timer whenever it becomes the player's turn
@@ -771,24 +819,29 @@ export default function DeckBattle() {
 
       if (action === "attack-minion" || action === "attack-hero") {
         // Phase 1 — charging: enemy minion glows, no damage yet
+        playAttack();
         setAttackAnim({ attackerId: attackerId!, targetId: targetId ?? "hero", phase: "charging", targetIsHero: !!targetIsHero, fromEnemy: true });
         await sleep(550);
         if (enemyCancelRef.current) break;
 
         // Phase 2 — impact: target flashes red
         setAttackAnim((p) => p ? { ...p, phase: "impact" } : null);
-        if (targetIsHero) doShake("player");
+        if (targetIsHero) { doShake("player"); playHeroHit(); }
         await sleep(420);
         if (enemyCancelRef.current) break;
 
         // Apply damage state + clear anim
         setAttackAnim(null);
+        const prevBoard = game.enemy.board.length + game.player.board.length;
         setGame(nextState);
+        const nextBoard = nextState.enemy.board.length + nextState.player.board.length;
+        if (nextBoard < prevBoard) setTimeout(() => playMinionDeath(), 100);
         await sleep(650);
 
       } else if (action === "play") {
         // Show flying card animation before revealing the minion on board
         if (playedCard) {
+          playCardPlay();
           setFlyingCard(playedCard);
           await sleep(650);
           if (enemyCancelRef.current) break;
@@ -798,6 +851,7 @@ export default function DeckBattle() {
         await sleep(600);
 
       } else if (action === "turn-start") {
+        playEnemyTurnStart();
         setGame(nextState);
         await sleep(700);
 
@@ -850,6 +904,7 @@ export default function DeckBattle() {
 
   const handlePlayCard = useCallback(() => {
     if (game.selectedCardIdx === null) return;
+    playCardPlay();
     setGame((g) => playCard(g, g.selectedCardIdx!));
   }, [game.selectedCardIdx]);
 
@@ -861,13 +916,19 @@ export default function DeckBattle() {
   const handleEnemyMinionClick = useCallback((id: string) => {
     if (!game.selectedMinionId || attackAnim) return;
     const attackerId = game.selectedMinionId;
+    playAttack();
     setGame((g) => ({ ...g, selectMode: "none" }));
     setAttackAnim({ attackerId, targetId: id, phase: "charging", targetIsHero: false, fromEnemy: false });
     setTimeout(() => {
       setAttackAnim((p) => p ? { ...p, phase: "impact" } : null);
       setTimeout(() => {
         doShake("enemy");
-        setGame((g) => attackEnemyMinion(g, id));
+        setGame((g) => {
+          const before = g.enemy.board.length;
+          const next = attackEnemyMinion(g, id);
+          if (next.enemy.board.length < before) playMinionDeath();
+          return next;
+        });
         setAttackAnim(null);
       }, 420);
     }, 380);
@@ -878,12 +939,14 @@ export default function DeckBattle() {
     const hasTaunt = game.enemy.board.some((m) => m.hasTaunt);
     if (hasTaunt) return;
     const attackerId = game.selectedMinionId;
+    playAttack();
     setGame((g) => ({ ...g, selectMode: "none" }));
     setAttackAnim({ attackerId, targetId: "hero", phase: "charging", targetIsHero: true, fromEnemy: false });
     setTimeout(() => {
       setAttackAnim((p) => p ? { ...p, phase: "impact" } : null);
       setTimeout(() => {
         doShake("enemy");
+        playHeroHit();
         setGame((g) => attackEnemyHero(g));
         setAttackAnim(null);
       }, 420);
@@ -1123,6 +1186,24 @@ export default function DeckBattle() {
             <ScrollText size={13} />
             LOG
           </button>
+
+          {/* Mute toggle */}
+          <motion.button
+            whileHover={{ scale: 1.1 }}
+            whileTap={{ scale: 0.9 }}
+            onClick={() => {
+              const next = !muted;
+              setMutedState(next);
+              setMuted(next);
+            }}
+            className="flex-shrink-0 flex items-center justify-center w-6 h-6 rounded-full bg-zinc-800/60 border border-zinc-700 hover:border-pink-500 transition-colors"
+            title={muted ? "Unmute" : "Mute"}
+          >
+            {muted
+              ? <VolumeX size={11} className="text-zinc-500" />
+              : <Volume2 size={11} className="text-pink-400" />
+            }
+          </motion.button>
         </div>
       </div>
 
