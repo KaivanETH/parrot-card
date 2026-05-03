@@ -451,7 +451,7 @@ function MinionToken({
       whileTap={!isAttacking && !isHit && onClick ? { scale: 0.92 } : {}}
       transition={{ type: "spring", stiffness: 320, damping: 20 }}
       className={[
-        "relative w-[62px] h-[76px] sm:w-20 sm:h-24 rounded-xl border-2 flex flex-col overflow-hidden transition-shadow duration-150 flex-shrink-0",
+        "relative w-[68px] h-[84px] sm:w-20 sm:h-24 rounded-xl border-2 flex flex-col overflow-hidden transition-shadow duration-150 flex-shrink-0",
         minion.hasBurn
           ? "border-orange-500 shadow-[0_0_22px_rgba(251,146,60,1),0_0_8px_rgba(251,100,20,0.6)]"
           : minion.poisoned
@@ -514,7 +514,7 @@ function MinionToken({
           animate={!isAttacking && !isHit ? { y: [0, -4, 0] } : { y: 0 }}
           transition={{ duration: floatDuration, repeat: Infinity, ease: "easeInOut", delay: floatDelay, repeatType: "mirror" }}
         >
-          <img src={toSrc(minion.card.image)} alt={minion.card.name} className="h-10 sm:h-14 object-contain" />
+          <img src={toSrc(minion.card.image)} alt={minion.card.name} className="h-12 sm:h-14 object-contain" />
         </motion.div>
 
         {/* ATK | Name | HP — fixed height, never expands */}
@@ -605,7 +605,7 @@ function BoardRow({
           return (
             <div
               key={`empty-${i}`}
-              className="w-[62px] h-[76px] sm:w-20 sm:h-24 rounded-xl flex-shrink-0 flex items-center justify-center"
+              className="w-[68px] h-[84px] sm:w-20 sm:h-24 rounded-xl flex-shrink-0 flex items-center justify-center"
               style={{
                 background: isEnemy
                   ? "linear-gradient(145deg, rgba(239,68,68,0.07) 0%, rgba(120,20,20,0.05) 100%)"
@@ -699,7 +699,7 @@ function HandCard({
       whileTap={{ scale: 0.93 }}
       transition={{ type: "spring", stiffness: 280, damping: 24 }}
       className={[
-        "relative w-24 flex-shrink-0 rounded-xl border-2 cursor-pointer overflow-visible",
+        "relative w-[96px] sm:w-24 flex-shrink-0 rounded-xl border-2 cursor-pointer overflow-visible",
         TIER_BORDER_GLOW[card.tier],
         isSelected ? "ring-2 ring-pink-400 ring-offset-1 ring-offset-zinc-950" : "",
       ].join(" ")}
@@ -708,8 +708,8 @@ function HandCard({
       {/* Inner card content */}
       <div className={`w-full rounded-xl overflow-hidden bg-gradient-to-b ${TIER_GRADIENT[card.tier]}`}>
         {/* Mana cost gem */}
-        <div className="absolute -top-2 -left-2 z-20 w-7 h-7 rounded-full bg-blue-700 border-2 border-blue-300 flex items-center justify-center shadow-[0_0_10px_rgba(96,165,250,0.9)]">
-          <span className="text-xs font-black text-white">{cost}</span>
+        <div className="absolute -top-2.5 -left-2.5 z-20 w-8 h-8 sm:w-7 sm:h-7 rounded-full bg-blue-700 border-2 border-blue-300 flex items-center justify-center shadow-[0_0_10px_rgba(96,165,250,0.9)]">
+          <span className="text-sm sm:text-xs font-black text-white">{cost}</span>
         </div>
 
         {/* NFT badge */}
@@ -718,17 +718,17 @@ function HandCard({
         )}
 
         {/* Image */}
-        <div className="flex items-center justify-center h-20 pt-3 px-1 bg-black/20">
+        <div className="flex items-center justify-center h-20 sm:h-20 pt-3 px-1 bg-black/20" style={{ height: "clamp(80px, 22vw, 88px)" }}>
           <img src={imgSrc} alt={card.name} className="h-full object-contain" />
         </div>
 
         {/* Name + tier + keyword */}
         <div className="px-1.5 pt-1 pb-0.5 bg-black/30">
-          <p className="text-[9px] font-black text-white font-game tracking-wide truncate text-center leading-tight">{card.name}</p>
-          <p className="text-[7px] text-zinc-400 text-center capitalize leading-tight">{card.tier}</p>
-          {card.tier === "uncommon" && <p className="text-[6px] text-yellow-300 font-black text-center tracking-tight leading-none">⚡RUSH</p>}
-          {card.tier === "rare" && <p className="text-[6px] text-amber-400 font-black text-center tracking-tight leading-none">🛡TAUNT</p>}
-          {card.tier === "legendary" && <p className="text-[6px] text-pink-400 font-black text-center tracking-tight leading-none">♥LIFESTEAL</p>}
+          <p className="text-[11px] sm:text-[9px] font-black text-white font-game tracking-wide truncate text-center leading-tight">{card.name}</p>
+          <p className="text-[9px] sm:text-[7px] text-zinc-400 text-center capitalize leading-tight">{card.tier}</p>
+          {card.tier === "uncommon" && <p className="text-[8px] sm:text-[6px] text-yellow-300 font-black text-center tracking-tight leading-none">⚡RUSH</p>}
+          {card.tier === "rare" && <p className="text-[8px] sm:text-[6px] text-amber-400 font-black text-center tracking-tight leading-none">🛡TAUNT</p>}
+          {card.tier === "legendary" && <p className="text-[8px] sm:text-[6px] text-pink-400 font-black text-center tracking-tight leading-none">♥LIFESTEAL</p>}
           {card.tier === "legendary" && HERO_ATTACKER_IDS.has(card.characterId) && (
             <KeywordTooltip keyword="Direct Strike">
               <p className="text-[6px] text-cyan-300 font-black text-center tracking-tight leading-none">⚡DIRECT STRIKE</p>
@@ -738,11 +738,11 @@ function HandCard({
 
         {/* ATK / HP row */}
         <div className="flex justify-between items-center px-2 pb-2 bg-black/40">
-          <div className="w-5 h-5 rounded-full bg-red-700 border border-red-400 flex items-center justify-center">
-            <span className="text-[9px] font-black text-white">{Math.max(1, Math.round(card.stats.atk / 7))}</span>
+          <div className="w-6 h-6 sm:w-5 sm:h-5 rounded-full bg-red-700 border border-red-400 flex items-center justify-center">
+            <span className="text-[10px] sm:text-[9px] font-black text-white">{Math.max(1, Math.round(card.stats.atk / 7))}</span>
           </div>
-          <div className="w-5 h-5 rounded-full bg-emerald-800 border border-emerald-400 flex items-center justify-center">
-            <span className="text-[9px] font-black text-white">{Math.max(1, Math.round(card.stats.def / 7))}</span>
+          <div className="w-6 h-6 sm:w-5 sm:h-5 rounded-full bg-emerald-800 border border-emerald-400 flex items-center justify-center">
+            <span className="text-[10px] sm:text-[9px] font-black text-white">{Math.max(1, Math.round(card.stats.def / 7))}</span>
           </div>
         </div>
 
@@ -1900,7 +1900,7 @@ export default function DeckBattle() {
         </div>
 
         <div
-          className="flex items-center justify-center gap-6 px-8 py-2 border-y w-full"
+          className="flex items-center justify-center gap-3 sm:gap-6 px-4 sm:px-8 py-1.5 sm:py-2 border-y w-full"
           style={{
             borderColor: "rgba(168,85,247,0.3)",
             background: "linear-gradient(90deg, rgba(50,10,80,0.8) 0%, rgba(15,10,30,0.92) 40%, rgba(15,10,30,0.92) 60%, rgba(50,10,80,0.8) 100%)",
@@ -2060,7 +2060,7 @@ export default function DeckBattle() {
 
       {/* ══ PLAYER HAND ══════════════════════════════════════════════════════════ */}
       <div
-        className="flex-shrink-0 flex items-end justify-center gap-0.5 px-6 pb-3 pt-2 relative min-h-[140px] z-10"
+        className="flex-shrink-0 flex items-end justify-center gap-0.5 px-4 pb-3 pt-2 relative min-h-[155px] sm:min-h-[140px] z-10"
         style={{ background: "linear-gradient(0deg, rgba(0,0,0,0.6) 0%, transparent 100%)" }}
       >
         {/* Exit button */}
