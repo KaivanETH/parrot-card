@@ -108,11 +108,20 @@ export interface GameState {
 // characterIds that are allowed to attack the enemy hero directly
 export const HERO_ATTACKER_IDS = new Set([5, 6, 7]); // The Don, Fish Head, Skull Lord
 
-function checkDraw(player: HeroState, enemy: HeroState): boolean {
-  return (
-    player.hand.length === 0 && player.deck.length === 0 &&
-    enemy.hand.length === 0 && enemy.deck.length === 0
-  );
+// A player is "fully exhausted" when they have no deck, no hand, and no board minions.
+function isFullyEmpty(hero: HeroState): boolean {
+  return hero.deck.length === 0 && hero.hand.length === 0 && hero.board.length === 0;
+}
+
+// Determine the outcome when at least one side is fully empty.
+// Returns null if neither side is empty yet.
+function checkOutcome(player: HeroState, enemy: HeroState): "player" | "enemy" | "draw" | null {
+  const pEmpty = isFullyEmpty(player);
+  const eEmpty = isFullyEmpty(enemy);
+  if (pEmpty && eEmpty) return "draw";
+  if (pEmpty) return "enemy"; // player exhausted first → enemy wins
+  if (eEmpty) return "player"; // enemy exhausted first → player wins
+  return null;
 }
 
 export interface BattleEntry {
@@ -292,8 +301,14 @@ export function startPlayerTurn(state: GameState): GameState {
     logs: [...state.logs, entry(`Turn ${state.turn}: Your turn.`, "system"), ...entries],
   };
 
-  if (checkDraw(player, state.enemy)) {
-    return { ...nextState, phase: "game-over", winner: "draw", logs: [...nextState.logs, entry("Both players are out of cards — it's a DRAW!", "system")] };
+  const outcome = checkOutcome(player, state.enemy);
+  if (outcome !== null) {
+    const msg = outcome === "draw"
+      ? "Both sides are completely exhausted — it's a DRAW!"
+      : outcome === "enemy"
+        ? "You ran out of all resources — Enemy wins!"
+        : "Enemy ran out of all resources — You win!";
+    return { ...nextState, phase: "game-over", winner: outcome, logs: [...nextState.logs, entry(msg, "system")] };
   }
 
   return nextState;
@@ -607,6 +622,19 @@ export function buildEnemyTurnSteps(state: GameState): EnemyTurnStep[] {
 
   steps.push({ state: base(), action: "turn-start" });
 
+  // Check if enemy is fully exhausted right after drawing
+  const startOutcome = checkOutcome(player, enemy);
+  if (startOutcome !== null) {
+    const msg = startOutcome === "draw"
+      ? "Both sides are completely exhausted — it's a DRAW!"
+      : startOutcome === "player"
+        ? "Enemy ran out of all resources — You win!"
+        : "You ran out of all resources — Enemy wins!";
+    logs = [...logs, entry(msg, "system")];
+    steps.push({ state: base({ phase: "game-over", winner: startOutcome, isEnemyThinking: false }), action: "turn-end" });
+    return steps;
+  }
+
   // 2. Play cards one by one
   const sortedCards = [...enemy.hand]
     .filter((c) => MANA_COST[c.tier] <= enemy.mana && enemy.board.length < MAX_BOARD_SIZE)
@@ -701,10 +729,16 @@ export function buildEnemyTurnSteps(state: GameState): EnemyTurnStep[] {
   };
   logs = [...logs, ...playerDrawEntries, entry(`Turn ${nextTurn}: Your turn!`, "system")];
 
-  // Draw check: both sides out of cards
-  if (checkDraw(updatedPlayer, enemy)) {
-    logs = [...logs, entry("Both players are out of cards — it's a DRAW!", "system")];
-    steps.push({ state: { ...state, turn: nextTurn, isPlayerTurn: true, player: updatedPlayer, enemy, selectedCardIdx: null, selectedMinionId: null, selectMode: "none", isEnemyThinking: false, logs, phase: "game-over", winner: "draw" }, action: "turn-end" });
+  // Exhaustion check: who ran out of all resources?
+  const endOutcome = checkOutcome(updatedPlayer, enemy);
+  if (endOutcome !== null) {
+    const msg = endOutcome === "draw"
+      ? "Both sides are completely exhausted — it's a DRAW!"
+      : endOutcome === "enemy"
+        ? "You ran out of all resources — Enemy wins!"
+        : "Enemy ran out of all resources — You win!";
+    logs = [...logs, entry(msg, "system")];
+    steps.push({ state: { ...state, turn: nextTurn, isPlayerTurn: true, player: updatedPlayer, enemy, selectedCardIdx: null, selectedMinionId: null, selectMode: "none", isEnemyThinking: false, logs, phase: "game-over", winner: endOutcome }, action: "turn-end" });
     return steps;
   }
   steps.push({

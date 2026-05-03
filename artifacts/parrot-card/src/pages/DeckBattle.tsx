@@ -1422,10 +1422,10 @@ export default function DeckBattle() {
 
   // Auto-end turn when timer hits 0 (placed after runEnemyTurnAnimated to avoid TDZ)
   useEffect(() => {
-    if (turnTimeLeft !== 0 || !game.isPlayerTurn || game.isEnemyThinking || attackAnim) return;
+    if (turnTimeLeft !== 0 || !game.isPlayerTurn || game.isEnemyThinking || attackAnim || game.phase !== "playing") return;
     const tid = setTimeout(() => {
       setGame((g) => {
-        if (!g.isPlayerTurn || g.isEnemyThinking) return g;
+        if (!g.isPlayerTurn || g.isEnemyThinking || g.phase !== "playing") return g;
         const thinkingState = endPlayerTurn(g);
         const steps = buildEnemyTurnSteps(thinkingState);
         setTimeout(() => runEnemyTurnAnimated(steps), 0);
@@ -1433,7 +1433,7 @@ export default function DeckBattle() {
       });
     }, 300);
     return () => clearTimeout(tid);
-  }, [turnTimeLeft, game.isPlayerTurn, game.isEnemyThinking, attackAnim, runEnemyTurnAnimated]);
+  }, [turnTimeLeft, game.isPlayerTurn, game.isEnemyThinking, attackAnim, game.phase, runEnemyTurnAnimated]);
 
   const handleCardClick = useCallback((idx: number) => {
     if (!game.isPlayerTurn || game.isEnemyThinking) return;
