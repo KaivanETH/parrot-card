@@ -30,6 +30,7 @@ export interface BoardMinion {
   isDivineShield: boolean;
   canAttackHero: boolean;
   hasBurn: boolean;
+  hasPoison: boolean;
   poisoned: boolean;
   poisonTurns: number;
 }
@@ -203,6 +204,7 @@ function createMinion(card: CardData): BoardMinion {
     isDivineShield: card.tier === "legendary" && card.characterId === 4,
     canAttackHero: card.tier === "legendary" && HERO_ATTACKER_IDS.has(card.characterId),
     hasBurn: card.characterId === 8 && (card.tier === "rare" || card.tier === "legendary"), // Flame Baller rare/legendary
+    hasPoison: card.characterId === 7 && (card.tier === "rare" || card.tier === "legendary"), // Skull Lord rare/legendary
     poisoned: false,
     poisonTurns: 0,
   };
@@ -387,6 +389,13 @@ export function attackEnemyMinion(state: GameState, targetInstanceId: string): G
   updatedAttacker = { ...updatedAttacker, currentHP: updatedAttacker.currentHP - defender.atk };
   if (defender.atk > 0) {
     newLogs.push(entry(`${defender.card.name} counter-attacked for ${defender.atk} dmg.`, "enemy"));
+  }
+
+  // Apply poison if attacker is a Skull Lord rare/legendary
+  if (attacker.hasPoison && !defender.isDivineShield && updatedDefender.currentHP > 0) {
+    const newPoisonTurns = updatedDefender.poisonTurns + 2;
+    updatedDefender = { ...updatedDefender, poisoned: true, poisonTurns: newPoisonTurns };
+    newLogs.push(entry(`☠️ ${attacker.card.name} poisons ${defender.card.name}! (1 dmg × ${newPoisonTurns} turns)`, "player"));
   }
 
   // Lifesteal: heal player for actual damage dealt (skip if divine shield blocked)
@@ -629,6 +638,17 @@ export function buildEnemyTurnSteps(state: GameState): EnemyTurnStep[] {
     if (eBurnTurns === 0) eBurnDmg = 0;
   }
 
+  // Tick enemy board poison at start of their turn
+  const ePoisonLogs: BattleEntry[] = [];
+  const enemyBoardTicked = enemyWithCard.board.map((m) => {
+    if (!m.poisoned) return { ...m, canAttack: true, hasAttacked: false };
+    const newTurns = m.poisonTurns - 1;
+    const newHP = m.currentHP - 1;
+    ePoisonLogs.push(entry(`☠️ Enemy ${m.card.name} takes 1 poison damage!${newTurns > 0 ? ` (${newTurns} turns left)` : " (poison fades)"}`, "player"));
+    if (newHP <= 0) ePoisonLogs.push(entry(`Enemy ${m.card.name} died from poison!`, "death"));
+    return { ...m, currentHP: newHP, poisonTurns: newTurns, poisoned: newTurns > 0, canAttack: true, hasAttacked: false };
+  }).filter((m) => m.currentHP > 0);
+
   let enemy: HeroState = {
     ...enemyWithCard,
     hp: eBurnedHP,
@@ -636,13 +656,10 @@ export function buildEnemyTurnSteps(state: GameState): EnemyTurnStep[] {
     burnDmg: eBurnDmg,
     mana: newMaxMana,
     maxMana: newMaxMana,
-    board: enemyWithCard.board.map((m) => {
-      const afterPoison = m.poisoned ? { ...m, currentHP: m.currentHP - 1, poisonTurns: m.poisonTurns - 1 } : m;
-      return { ...afterPoison, poisoned: afterPoison.poisonTurns > 0, canAttack: true, hasAttacked: false };
-    }),
+    board: enemyBoardTicked,
   };
   let player = { ...state.player };
-  let logs: BattleEntry[] = [...state.logs, entry("⚔️  Enemy turn...", "system"), ...drawEntries, ...eBurnLogs];
+  let logs: BattleEntry[] = [...state.logs, entry("⚔️  Enemy turn...", "system"), ...drawEntries, ...eBurnLogs, ...ePoisonLogs];
 
   const base = (extra?: Partial<GameState>): GameState => ({
     ...state, enemy, player, logs,
@@ -714,6 +731,12 @@ export function buildEnemyTurnSteps(state: GameState): EnemyTurnStep[] {
           enemy = { ...enemy, hp: Math.min(enemy.maxHP, enemy.hp + currentMinion.atk) };
           newLogs.push(entry(`♥ Enemy Lifesteal restores ${currentMinion.atk} HP!`, "enemy"));
         }
+        // Apply poison if enemy Skull Lord minion attacks player minion
+        if (currentMinion.hasPoison && updatedTarget.currentHP > 0) {
+          const newPoisonTurns = updatedTarget.poisonTurns + 2;
+          updatedTarget = { ...updatedTarget, poisoned: true, poisonTurns: newPoisonTurns };
+          newLogs.push(entry(`☠️ Enemy ${currentMinion.card.name} poisons your ${target.card.name}! (1 dmg × ${newPoisonTurns} turns)`, "enemy"));
+        }
       }
       updatedMinion = { ...updatedMinion, currentHP: updatedMinion.currentHP - target.atk };
       if (target.atk > 0) newLogs.push(entry(`Your ${target.card.name} counter-attacks for ${target.atk} dmg.`, "player"));
@@ -763,14 +786,22 @@ export function buildEnemyTurnSteps(state: GameState): EnemyTurnStep[] {
   const nextTurn = state.turn + 1;
   const nextPlayerMaxMana = Math.min(10, player.maxMana + 1);
   const { hero: playerAfterDraw, entries: playerDrawEntries } = drawCards(player, 1, true);
+  // Tick player board poison at start of their turn
+  const pPoisonLogs: BattleEntry[] = [];
+  const playerBoardTicked = playerAfterDraw.board.map((m) => {
+    if (!m.poisoned) return { ...m, canAttack: true, hasAttacked: false };
+    const newTurns = m.poisonTurns - 1;
+    const newHP = m.currentHP - 1;
+    pPoisonLogs.push(entry(`☠️ Your ${m.card.name} takes 1 poison damage!${newTurns > 0 ? ` (${newTurns} turns left)` : " (poison fades)"}`, "enemy"));
+    if (newHP <= 0) pPoisonLogs.push(entry(`Your ${m.card.name} died from poison!`, "death"));
+    return { ...m, currentHP: newHP, poisonTurns: newTurns, poisoned: newTurns > 0, canAttack: true, hasAttacked: false };
+  }).filter((m) => m.currentHP > 0);
+
   let updatedPlayer: HeroState = {
     ...playerAfterDraw, mana: nextPlayerMaxMana, maxMana: nextPlayerMaxMana,
-    board: playerAfterDraw.board.map((m) => {
-      const afterPoison = m.poisoned ? { ...m, currentHP: m.currentHP - 1, poisonTurns: m.poisonTurns - 1 } : m;
-      return { ...afterPoison, poisoned: afterPoison.poisonTurns > 0, canAttack: true, hasAttacked: false };
-    }),
+    board: playerBoardTicked,
   };
-  logs = [...logs, ...playerDrawEntries, entry(`Turn ${nextTurn}: Your turn!`, "system")];
+  logs = [...logs, ...playerDrawEntries, entry(`Turn ${nextTurn}: Your turn!`, "system"), ...pPoisonLogs];
 
   // Tick player burn at start of their turn
   if (updatedPlayer.burnTurns > 0) {

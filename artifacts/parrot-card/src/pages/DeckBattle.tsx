@@ -202,11 +202,13 @@ const KEYWORD_LABEL: Record<string, { label: string; color: string }> = {
   "Divine Shield": { label: "✦ DIVINE SHIELD", color: "text-blue-300" },
   "Direct Strike": { label: "⚡ DIRECT STRIKE", color: "text-cyan-300" },
   Burn: { label: "🔥 BURN", color: "text-orange-400" },
+  Poison: { label: "☠️ POISON", color: "text-green-400" },
 };
 
 const KEYWORD_TOOLTIP: Record<string, string> = {
   "Direct Strike": "Can attack the enemy hero directly even when they have minions on board. Other minions must clear the board first.",
   Burn: "When this minion attacks the enemy hero, it ignites them — dealing 2 damage at the start of each of their next 3 turns.",
+  Poison: "When this minion attacks an enemy minion, it poisons it — dealing 1 damage at the start of each of the enemy's next 2 turns.",
 };
 
 // ─── Keyword Tooltip ──────────────────────────────────────────────────────────
@@ -272,6 +274,7 @@ function CardDetailModal({ card, onClose }: { card: CardData; onClose: () => voi
     if (HERO_ATTACKER_IDS.has(card.characterId)) keywords.push("Direct Strike");
   }
   if (card.characterId === 8 && (card.tier === "rare" || card.tier === "legendary")) keywords.push("Burn");
+  if (card.characterId === 7 && (card.tier === "rare" || card.tier === "legendary")) keywords.push("Poison");
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
@@ -421,6 +424,7 @@ function MinionToken({
   if (minion.isDivineShield) keywords.push("Divine Shield");
   if (minion.canAttackHero) keywords.push("Direct Strike");
   if (minion.hasBurn) keywords.push("Burn");
+  if (minion.hasPoison) keywords.push("Poison");
 
   // Deterministic float timing so each minion bobs at a slightly different rate
   const seed = minion.instanceId.charCodeAt(minion.instanceId.length - 1) % 7;
@@ -477,6 +481,14 @@ function MinionToken({
         {minion.hasLifesteal && (
           <div className="absolute inset-0 rounded-xl border border-pink-500/30 pointer-events-none" />
         )}
+        {/* Poisoned shimmer */}
+        {minion.poisoned && (
+          <motion.div
+            className="absolute inset-0 rounded-xl pointer-events-none bg-green-500/20 border border-green-500/50"
+            animate={{ opacity: [0.2, 0.5, 0.2] }}
+            transition={{ repeat: Infinity, duration: 1.2 }}
+          />
+        )}
 
         {/* Card image */}
         <div className="flex-1 flex items-center justify-center pt-1">
@@ -505,8 +517,18 @@ function MinionToken({
           </div>
         </div>
 
+        {/* Poisoned skull badge */}
+        {minion.poisoned && (
+          <motion.div
+            className="absolute top-0.5 right-0.5 bg-green-900/90 border border-green-500/60 rounded-full w-4 h-4 flex items-center justify-center"
+            animate={{ scale: [1, 1.15, 1] }}
+            transition={{ repeat: Infinity, duration: 1 }}
+          >
+            <span className="text-[8px] leading-none">☠</span>
+          </motion.div>
+        )}
         {/* Sleep "zzz" badge */}
-        {asleep && (
+        {asleep && !minion.poisoned && (
           <div className="absolute top-1 right-1 bg-zinc-700/80 rounded-full w-4 h-4 flex items-center justify-center">
             <span className="text-[8px] text-zinc-300">z</span>
           </div>
