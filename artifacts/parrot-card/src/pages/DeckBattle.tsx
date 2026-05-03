@@ -731,25 +731,91 @@ function DeckPile({ count, isEnemy }: { count: number; isEnemy: boolean }) {
   );
 }
 
+// ─── Burn Fire Particles ──────────────────────────────────────────────────────
+const FIRE_PARTICLES = ["🔥", "🔥", "🔥", "🔥", "🔥", "🔥", "💥", "✨"];
+function BurnFireBurst() {
+  const particles = FIRE_PARTICLES.map((emoji, i) => {
+    const x = -40 + (i / (FIRE_PARTICLES.length - 1)) * 80;
+    const delay = i * 0.055;
+    const yEnd = -55 - Math.random() * 30;
+    const rot = -30 + Math.random() * 60;
+    return { emoji, x, delay, yEnd, rot, key: i };
+  });
+
+  return (
+    <div className="absolute inset-0 pointer-events-none overflow-visible z-30 flex items-end justify-center">
+      {/* Orange flash sweep */}
+      <motion.div
+        className="absolute inset-0 rounded-lg"
+        initial={{ opacity: 0.55 }}
+        animate={{ opacity: 0 }}
+        transition={{ duration: 0.6, ease: "easeOut" }}
+        style={{ background: "linear-gradient(to top, rgba(251,100,20,0.45) 0%, rgba(251,146,60,0.18) 60%, transparent 100%)" }}
+      />
+      {/* Fire emoji particles */}
+      {particles.map(({ emoji, x, delay, yEnd, rot, key }) => (
+        <motion.span
+          key={key}
+          className="absolute bottom-2 text-lg select-none"
+          style={{ left: `calc(50% + ${x}px)` }}
+          initial={{ y: 0, opacity: 1, scale: 0.7, rotate: 0 }}
+          animate={{ y: yEnd, opacity: 0, scale: [0.7, 1.3, 0.5], rotate: rot }}
+          transition={{ duration: 0.75, delay, ease: [0.22, 1, 0.36, 1] }}
+        >
+          {emoji}
+        </motion.span>
+      ))}
+    </div>
+  );
+}
+
 // ─── Battle Log ───────────────────────────────────────────────────────────────
+const isBurnEntry = (text: string) => text.startsWith("🔥");
+
 function BattleLog({ logs }: { logs: BattleEntry[] }) {
   const ref = useRef<HTMLDivElement>(null);
+  const [burstKey, setBurstKey] = useState<number | null>(null);
+  const lastBurnId = useRef<number | null>(null);
+
   useEffect(() => { ref.current?.scrollIntoView({ behavior: "smooth" }); }, [logs.length]);
+
+  useEffect(() => {
+    const latestBurn = [...logs].reverse().find((l) => isBurnEntry(l.text));
+    if (latestBurn && latestBurn.id !== lastBurnId.current) {
+      lastBurnId.current = latestBurn.id;
+      setBurstKey(Date.now());
+      const t = setTimeout(() => setBurstKey(null), 900);
+      return () => clearTimeout(t);
+    }
+    return undefined;
+  }, [logs]);
+
   const recent = logs.slice(-12);
 
   return (
-    <div className="flex-1 overflow-y-auto max-h-full min-w-0 pr-1">
-      {recent.map((l) => (
-        <motion.p
-          key={l.id}
-          initial={{ opacity: 0, x: -8 }}
-          animate={{ opacity: 1, x: 0 }}
-          className={`text-[10px] leading-[1.5] ${LOG_COLORS[l.type]}`}
-        >
-          {l.text}
-        </motion.p>
-      ))}
+    <div className="relative flex-1 overflow-y-auto max-h-full min-w-0 pr-1">
+      {recent.map((l) => {
+        const burn = isBurnEntry(l.text);
+        return (
+          <motion.p
+            key={l.id}
+            initial={{ opacity: 0, x: -8 }}
+            animate={{ opacity: 1, x: 0 }}
+            className={[
+              "text-[10px] leading-[1.5]",
+              burn
+                ? "font-black text-orange-400 drop-shadow-[0_0_6px_rgba(251,146,60,0.8)]"
+                : LOG_COLORS[l.type],
+            ].join(" ")}
+          >
+            {l.text}
+          </motion.p>
+        );
+      })}
       <div ref={ref} />
+      <AnimatePresence>
+        {burstKey !== null && <BurnFireBurst key={burstKey} />}
+      </AnimatePresence>
     </div>
   );
 }
@@ -1027,7 +1093,17 @@ function GameOverScreen({ game, onReset, timeBonus, difficulty }: { game: GameSt
             >
               <div className="max-h-44 overflow-y-auto bg-zinc-900/70 px-4 py-3">
                 {game.logs.slice(-20).map((l) => (
-                  <p key={l.id} className={`text-xs leading-5 ${LOG_COLORS[l.type]}`}>{l.text}</p>
+                  <p
+                    key={l.id}
+                    className={[
+                      "text-xs leading-5",
+                      isBurnEntry(l.text)
+                        ? "font-black text-orange-400 drop-shadow-[0_0_6px_rgba(251,146,60,0.8)]"
+                        : LOG_COLORS[l.type],
+                    ].join(" ")}
+                  >
+                    {l.text}
+                  </p>
                 ))}
               </div>
             </motion.div>
