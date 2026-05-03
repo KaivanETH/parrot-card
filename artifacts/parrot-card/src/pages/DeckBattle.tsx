@@ -3,7 +3,8 @@ import { createPortal } from "react-dom";
 import { Link } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
 import { ArrowLeft, Swords, RotateCcw, Trophy, Skull, ChevronRight, Zap, ScrollText, X, ChevronUp, Coins, Timer, ChevronDown, Volume2, VolumeX, Share2, User } from "lucide-react";
-import { getHandle, saveHandle, saveResult, getRank, getEntry } from "@/lib/leaderboard";
+import { getHandle, saveHandle, saveResult, getRank, getEntry, checkHandlePIN, verifyPINForHandle, setPINForHandle } from "@/lib/leaderboard";
+import { PinModal } from "@/components/PinModal";
 import { HERO_ATTACKER_IDS, Difficulty, DIFFICULTY_CONFIGS } from "@/data/deckGameLogic";
 import {
   playCardPlay, playAttack, playMinionDeath, playTurnStart, playEnemyTurnStart,
@@ -947,6 +948,11 @@ function GameOverScreen({ game, onReset, timeBonus, difficulty }: { game: GameSt
   const [showHandleInput, setShowHandleInput] = useState(!getHandle());
   const savedRef = useRef(false);
 
+  // ── PIN state ──
+  const [pinModal, setPinModal] = useState<{ mode: "create" | "verify"; candidate: string } | null>(null);
+  const [pinLoading, setPinLoading] = useState(false);
+  const [pinError, setPinError] = useState("");
+
   useEffect(() => {
     if (savedRef.current || isDraw) return;
     const h = getHandle();
@@ -956,16 +962,62 @@ function GameOverScreen({ game, onReset, timeBonus, difficulty }: { game: GameSt
     }
   }, [won, isDraw, xp, squad]);
 
-  const handleSaveHandle = () => {
-    if (!handleInput.trim()) return;
-    saveHandle(handleInput);
-    const h = getHandle();
-    setHandle(h);
+  const finaliseHandle = (h: string) => {
+    saveHandle(h);
+    const saved = getHandle();
+    setHandle(saved);
     setShowHandleInput(false);
     if (!savedRef.current && !isDraw) {
       savedRef.current = true;
-      saveResult(h, won, xp, squad);
+      saveResult(saved, won, xp, squad);
     }
+  };
+
+  const handleSaveHandle = async () => {
+    const candidate = handleInput.trim();
+    if (!candidate) return;
+    setPinError("");
+    try {
+      const { hasPIN } = await checkHandlePIN(candidate);
+      if (hasPIN) {
+        setPinModal({ mode: "verify", candidate });
+      } else {
+        setPinModal({ mode: "create", candidate });
+      }
+    } catch {
+      finaliseHandle(candidate);
+    }
+  };
+
+  const handlePinSuccess = async (pin: string) => {
+    if (!pinModal) return;
+    setPinLoading(true);
+    setPinError("");
+    try {
+      if (pinModal.mode === "verify") {
+        const ok = await verifyPINForHandle(pinModal.candidate, pin);
+        if (!ok) {
+          setPinError("Wrong PIN — try again");
+          setPinLoading(false);
+          return;
+        }
+        setPinModal(null);
+        finaliseHandle(pinModal.candidate);
+      } else {
+        await setPINForHandle(pinModal.candidate, pin);
+        setPinModal(null);
+        finaliseHandle(pinModal.candidate);
+      }
+    } catch {
+      setPinError("Something went wrong. Try again.");
+    }
+    setPinLoading(false);
+  };
+
+  const handlePinSkip = () => {
+    if (!pinModal) return;
+    setPinModal(null);
+    finaliseHandle(pinModal.candidate);
   };
 
   const myEntry = handle ? getEntry(handle) : null;
@@ -1244,6 +1296,22 @@ function GameOverScreen({ game, onReset, timeBonus, difficulty }: { game: GameSt
           ) : null}
         </AnimatePresence>
       </motion.div>
+
+      {/* ── PIN Modal ── */}
+      <AnimatePresence>
+        {pinModal && (
+          <PinModal
+            key={pinModal.mode}
+            mode={pinModal.mode}
+            handle={`@${pinModal.candidate.replace(/^@/, "")}`}
+            loading={pinLoading}
+            error={pinError}
+            onSuccess={handlePinSuccess}
+            onSkip={pinModal.mode === "create" ? handlePinSkip : undefined}
+            onCancel={pinModal.mode === "verify" ? () => { setPinModal(null); setPinError(""); } : undefined}
+          />
+        )}
+      </AnimatePresence>
 
       <div className="flex gap-4">
         <motion.button

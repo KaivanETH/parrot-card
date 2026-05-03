@@ -1,7 +1,7 @@
 import { db } from "./firebase";
 import {
   collection, doc, getDoc, setDoc, updateDoc, onSnapshot,
-  query, orderBy, limit, increment,
+  query, orderBy, limit, increment, deleteField,
 } from "firebase/firestore";
 
 export interface LeaderboardEntry {
@@ -152,4 +152,69 @@ export function subscribeLeaderboard(
     }
   );
   return unsub;
+}
+
+// ── PIN System ────────────────────────────────────────────────────────────────
+
+async function hashPIN(handle: string, pin: string): Promise<string> {
+  const data = `parrot-card:${handle.toLowerCase().replace(/^@/, "")}:${pin}`;
+  const encoded = new TextEncoder().encode(data);
+  const buf = await crypto.subtle.digest("SHA-256", encoded);
+  return Array.from(new Uint8Array(buf))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+/** Check whether a handle has a PIN set in Firestore. */
+export async function checkHandlePIN(
+  handle: string
+): Promise<{ hasPIN: boolean; exists: boolean }> {
+  try {
+    const ref = doc(db, COLLECTION, docId(handle));
+    const snap = await getDoc(ref);
+    if (!snap.exists()) return { hasPIN: false, exists: false };
+    return { hasPIN: !!(snap.data().pinHash), exists: true };
+  } catch {
+    return { hasPIN: false, exists: false };
+  }
+}
+
+/** Set (or replace) a PIN for a handle. */
+export async function setPINForHandle(handle: string, pin: string): Promise<void> {
+  const hash = await hashPIN(handle, pin);
+  const ref = doc(db, COLLECTION, docId(handle));
+  const snap = await getDoc(ref);
+  if (snap.exists()) {
+    await updateDoc(ref, { pinHash: hash });
+  } else {
+    await setDoc(ref, {
+      handle,
+      wins: 0, losses: 0, totalScore: 0, gamesPlayed: 0,
+      squadBalance: 0, lastPlayed: Date.now(), pinHash: hash,
+    });
+  }
+}
+
+/** Verify a PIN against the stored hash. Returns true if correct (or no PIN set). */
+export async function verifyPINForHandle(handle: string, pin: string): Promise<boolean> {
+  try {
+    const ref = doc(db, COLLECTION, docId(handle));
+    const snap = await getDoc(ref);
+    if (!snap.exists()) return true;
+    const stored = snap.data().pinHash as string | undefined;
+    if (!stored) return true;
+    const hash = await hashPIN(handle, pin);
+    return hash === stored;
+  } catch {
+    return false;
+  }
+}
+
+/** Remove the PIN from a handle (admin / dev use). */
+export async function removePINForHandle(handle: string): Promise<void> {
+  const ref = doc(db, COLLECTION, docId(handle));
+  const snap = await getDoc(ref);
+  if (snap.exists()) {
+    await updateDoc(ref, { pinHash: deleteField() });
+  }
 }

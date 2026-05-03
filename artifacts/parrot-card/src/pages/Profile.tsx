@@ -1,8 +1,9 @@
 import { useState, useEffect } from "react";
 import { Link } from "wouter";
-import { motion } from "framer-motion";
-import { ArrowLeft, Zap, Coins, Trophy, Swords, Skull, TrendingUp, Star, User, Lock } from "lucide-react";
-import { getHandle, subscribeLeaderboard, LeaderboardEntry } from "@/lib/leaderboard";
+import { motion, AnimatePresence } from "framer-motion";
+import { ArrowLeft, Zap, Coins, Trophy, Swords, Skull, TrendingUp, Star, User, Lock, ShieldCheck, ShieldOff } from "lucide-react";
+import { getHandle, subscribeLeaderboard, LeaderboardEntry, checkHandlePIN, verifyPINForHandle, setPINForHandle } from "@/lib/leaderboard";
+import { PinModal } from "@/components/PinModal";
 
 // ── Level system ──────────────────────────────────────────────────────────────
 function getPlayerLevel(totalScore: number): { level: number; current: number; needed: number } {
@@ -200,8 +201,15 @@ export default function Profile() {
   const [rank, setRank] = useState(-1);
   const [loading, setLoading] = useState(true);
 
+  // ── PIN management ──
+  const [pinStatus, setPinStatus] = useState<"loading" | "set" | "none">("loading");
+  const [pinModal, setPinModal] = useState<"set" | "change-verify" | "change-create" | null>(null);
+  const [pinLoading, setPinLoading] = useState(false);
+  const [pinError, setPinError] = useState("");
+
   useEffect(() => {
-    if (!handle) { setLoading(false); return; }
+    if (!handle) { setLoading(false); setPinStatus("none"); return; }
+    checkHandlePIN(handle).then(({ hasPIN }) => setPinStatus(hasPIN ? "set" : "none"));
     const unsub = subscribeLeaderboard((entries, isLoading) => {
       setLoading(isLoading);
       if (!isLoading) {
@@ -213,6 +221,30 @@ export default function Profile() {
     });
     return unsub;
   }, [handle]);
+
+  const handlePinSuccess = async (pin: string) => {
+    if (!handle || !pinModal) return;
+    setPinLoading(true);
+    setPinError("");
+    try {
+      if (pinModal === "set") {
+        await setPINForHandle(handle, pin);
+        setPinStatus("set");
+        setPinModal(null);
+      } else if (pinModal === "change-verify") {
+        const ok = await verifyPINForHandle(handle, pin);
+        if (!ok) { setPinError("Wrong PIN — try again"); setPinLoading(false); return; }
+        setPinModal("change-create");
+      } else if (pinModal === "change-create") {
+        await setPINForHandle(handle, pin);
+        setPinStatus("set");
+        setPinModal(null);
+      }
+    } catch {
+      setPinError("Something went wrong. Try again.");
+    }
+    setPinLoading(false);
+  };
 
   if (!handle) {
     return (
@@ -305,6 +337,27 @@ export default function Profile() {
             {rank > 0 && (
               <p className="text-yellow-400 text-[10px] sm:text-xs mt-1 font-game">🏆 Global Rank #{rank}</p>
             )}
+            {/* PIN status badge */}
+            <motion.button
+              initial={{ opacity: 0, scale: 0.9 }}
+              animate={{ opacity: 1, scale: 1 }}
+              transition={{ delay: 0.4 }}
+              onClick={() => { setPinError(""); setPinModal(pinStatus === "set" ? "change-verify" : "set"); }}
+              className="mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-[10px] font-game tracking-wider transition-all hover:scale-105"
+              style={pinStatus === "set"
+                ? { borderColor: "rgba(52,211,153,0.5)", background: "rgba(52,211,153,0.08)", color: "#34d399" }
+                : pinStatus === "none"
+                ? { borderColor: "rgba(251,146,60,0.45)", background: "rgba(251,146,60,0.06)", color: "#fb923c" }
+                : { borderColor: "rgba(100,70,160,0.3)", background: "transparent", color: "#52525b" }
+              }
+            >
+              {pinStatus === "set"
+                ? <><ShieldCheck size={11} /> PIN PROTECTED</>
+                : pinStatus === "none"
+                ? <><ShieldOff size={11} /> NO PIN — TAP TO SECURE</>
+                : <><Lock size={11} /> CHECKING…</>
+              }
+            </motion.button>
           </div>
         </motion.div>
 
@@ -453,6 +506,21 @@ export default function Profile() {
           </Link>
         </motion.div>
       </div>
+
+      {/* ── PIN Modal ── */}
+      <AnimatePresence>
+        {pinModal && (
+          <PinModal
+            key={pinModal}
+            mode={pinModal === "change-create" ? "create" : pinModal === "change-verify" ? "verify" : "create"}
+            handle={handle}
+            loading={pinLoading}
+            error={pinError}
+            onSuccess={handlePinSuccess}
+            onCancel={() => { setPinModal(null); setPinError(""); }}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }
