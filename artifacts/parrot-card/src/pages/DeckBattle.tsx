@@ -7,7 +7,7 @@ import { getHandle, saveHandle, saveResult, getRank, getEntry } from "@/lib/lead
 import { HERO_ATTACKER_IDS, Difficulty, DIFFICULTY_CONFIGS } from "@/data/deckGameLogic";
 import {
   playCardPlay, playAttack, playMinionDeath, playTurnStart, playEnemyTurnStart,
-  playHeroHit, playVictory, playDefeat, playTimerUrgent, playDraw,
+  playHeroHit, playVictory, playDefeat, playTimerUrgent, playDraw, playBurnCrackle,
   startBackgroundMusic, stopBackgroundMusic, setMuted, isMuted, resumeContext,
 } from "@/lib/sounds";
 import {
@@ -271,7 +271,7 @@ function CardDetailModal({ card, onClose }: { card: CardData; onClose: () => voi
     if (card.characterId === 4) keywords.push("Divine Shield");
     if (HERO_ATTACKER_IDS.has(card.characterId)) keywords.push("Direct Strike");
   }
-  if (card.characterId === 8) keywords.push("Burn");
+  if (card.characterId === 8 && (card.tier === "rare" || card.tier === "legendary")) keywords.push("Burn");
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
@@ -784,6 +784,7 @@ function BattleLog({ logs }: { logs: BattleEntry[] }) {
     if (latestBurn && latestBurn.id !== lastBurnId.current) {
       lastBurnId.current = latestBurn.id;
       setBurstKey(Date.now());
+      playBurnCrackle();
       const t = setTimeout(() => setBurstKey(null), 900);
       return () => clearTimeout(t);
     }
@@ -1554,23 +1555,25 @@ export default function DeckBattle() {
   }, [game.selectedCardIdx]);
 
   const handlePlayerMinionClick = useCallback((id: string) => {
-    if (!game.isPlayerTurn || game.isEnemyThinking) return;
+    if (!game.isPlayerTurn || game.isEnemyThinking || !!attackAnim) return;
     setGame((g) => selectMinion(g, id));
-  }, [game.isPlayerTurn, game.isEnemyThinking]);
+  }, [game.isPlayerTurn, game.isEnemyThinking, attackAnim]);
 
   const handleEnemyMinionClick = useCallback((id: string) => {
     if (!game.selectedMinionId || attackAnim) return;
     const attackerId = game.selectedMinionId;
     playAttack();
-    setGame((g) => ({ ...g, selectMode: "none" }));
+    // Clear selection immediately so re-clicks during animation are blocked
+    setGame((g) => ({ ...g, selectedMinionId: null, selectMode: "none" }));
     setAttackAnim({ attackerId, targetId: id, phase: "charging", targetIsHero: false, fromEnemy: false });
     setTimeout(() => {
       setAttackAnim((p) => p ? { ...p, phase: "impact" } : null);
       setTimeout(() => {
         doShake("enemy");
         setGame((g) => {
+          // Use the captured attackerId, not whatever selectedMinionId is now
           const before = g.enemy.board.length;
-          const next = attackEnemyMinion(g, id);
+          const next = attackEnemyMinion({ ...g, selectedMinionId: attackerId }, id);
           if (next.enemy.board.length < before) playMinionDeath();
           return next;
         });
@@ -1585,14 +1588,16 @@ export default function DeckBattle() {
     if (hasTaunt) return;
     const attackerId = game.selectedMinionId;
     playAttack();
-    setGame((g) => ({ ...g, selectMode: "none" }));
+    // Clear selection immediately so re-clicks during animation are blocked
+    setGame((g) => ({ ...g, selectedMinionId: null, selectMode: "none" }));
     setAttackAnim({ attackerId, targetId: "hero", phase: "charging", targetIsHero: true, fromEnemy: false });
     setTimeout(() => {
       setAttackAnim((p) => p ? { ...p, phase: "impact" } : null);
       setTimeout(() => {
         doShake("enemy");
         playHeroHit();
-        setGame((g) => attackEnemyHero(g));
+        // Use the captured attackerId to ensure correct attacker despite any mid-animation re-selects
+        setGame((g) => attackEnemyHero({ ...g, selectedMinionId: attackerId }));
         setAttackAnim(null);
       }, 420);
     }, 380);

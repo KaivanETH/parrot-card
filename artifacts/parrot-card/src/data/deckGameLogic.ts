@@ -202,7 +202,7 @@ function createMinion(card: CardData): BoardMinion {
     hasLifesteal: card.tier === "legendary",
     isDivineShield: card.tier === "legendary" && card.characterId === 4,
     canAttackHero: card.tier === "legendary" && HERO_ATTACKER_IDS.has(card.characterId),
-    hasBurn: card.characterId === 8, // Flame Baller applies burn on hero attacks
+    hasBurn: card.characterId === 8 && (card.tier === "rare" || card.tier === "legendary"), // Flame Baller rare/legendary
     poisoned: false,
     poisonTurns: 0,
   };

@@ -155,6 +155,62 @@ export function playHeroHit(): void {
   noise(0.2, 0.25);
 }
 
+export function playBurnCrackle(): void {
+  if (_muted) return;
+  const c = ctx();
+  const duration = 0.9;
+  const sr = c.sampleRate;
+  const bufferSize = sr * duration;
+  const buffer = c.createBuffer(1, bufferSize, sr);
+  const data = buffer.getChannelData(0);
+
+  // Sparse crackle impulses + low-level hiss — mimics a fire's irregular pops
+  for (let i = 0; i < bufferSize; i++) {
+    const r = Math.random();
+    if (r < 0.0025) {
+      // Sharp pop
+      data[i] = (Math.random() * 2 - 1) * 0.9;
+    } else if (r < 0.06) {
+      // Soft hiss
+      data[i] = (Math.random() * 2 - 1) * 0.12;
+    } else {
+      data[i] = 0;
+    }
+  }
+
+  const src = c.createBufferSource();
+  src.buffer = buffer;
+
+  // Warm lowpass to soften the harshest highs
+  const lp = c.createBiquadFilter();
+  lp.type = "lowpass";
+  lp.frequency.value = 3200;
+  lp.Q.value = 0.5;
+
+  // Slight low-mid boost for warmth
+  const peak = c.createBiquadFilter();
+  peak.type = "peaking";
+  peak.frequency.value = 600;
+  peak.gain.value = 6;
+  peak.Q.value = 1;
+
+  const g = c.createGain();
+  g.gain.setValueAtTime(0.55, c.currentTime);
+  g.gain.linearRampToValueAtTime(0.7, c.currentTime + 0.08);
+  g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + duration);
+
+  src.connect(lp);
+  lp.connect(peak);
+  peak.connect(g);
+  g.connect(master());
+  src.start();
+  src.stop(c.currentTime + duration);
+
+  // Accompanying low whomp for the "ignition" feel
+  tone(90, 0.18, 0.22, "sawtooth", 45);
+  tone(220, 0.08, 0.08, "sine", 110);
+}
+
 export function playVictory(): void {
   if (_muted) return;
   // Ascending major fanfare
