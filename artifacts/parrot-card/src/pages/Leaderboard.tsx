@@ -94,20 +94,22 @@ export default function Leaderboard() {
       <div className="absolute bottom-[-60px] right-1/4 w-80 h-80 bg-violet-600 rounded-full opacity-10 blur-3xl pointer-events-none" />
 
       {/* Header */}
-      <header className="relative z-10 flex items-center justify-between px-6 pt-5 pb-3">
-        <Link href="/">
-          <motion.button
-            whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}
-            className="flex items-center gap-1.5 text-zinc-500 hover:text-zinc-300 text-sm transition-colors"
-          >
-            <ArrowLeft size={15} /> Home
-          </motion.button>
-        </Link>
-        <div className="flex items-center gap-2">
+      <header className="relative z-10 grid grid-cols-3 items-center px-6 pt-5 pb-3">
+        <div className="flex items-center">
+          <Link href="/">
+            <motion.button
+              whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}
+              className="flex items-center gap-1.5 text-zinc-500 hover:text-zinc-300 text-sm transition-colors"
+            >
+              <ArrowLeft size={15} /> Home
+            </motion.button>
+          </Link>
+        </div>
+        <div className="flex items-center justify-center gap-2">
           <Trophy size={16} className="text-yellow-400" />
           <span className="font-game text-sm tracking-widest text-zinc-300">LEADERBOARD</span>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center justify-end gap-2">
           {loading && <Loader2 size={13} className="text-purple-400 animate-spin" />}
           {!loading && (
             <span className="text-[9px] text-emerald-500 font-game tracking-widest uppercase flex items-center gap-1">

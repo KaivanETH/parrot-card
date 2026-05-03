@@ -264,7 +264,7 @@ export default function Home() {
               data-testid="button-play-battle"
               whileHover={{ scale: 1.03 }}
               whileTap={{ scale: 0.97 }}
-              className="w-full flex items-center justify-center gap-3 bg-pink-600 hover:bg-pink-500 text-white font-game tracking-widest text-xl py-4 px-8 rounded-xl transition-colors duration-200"
+              className="w-full flex items-center justify-center gap-3 bg-pink-600 hover:bg-pink-500 text-white font-game tracking-widest text-xl py-4 px-8 rounded-xl transition-colors duration-200 whitespace-nowrap"
               style={{ boxShadow: "0 0 24px rgba(236,72,153,0.5), 0 4px 0 #9d174d" }}
             >
               <Swords size={22} />
