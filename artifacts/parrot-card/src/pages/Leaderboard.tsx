@@ -1,9 +1,9 @@
 import { useState, useEffect, useCallback } from "react";
 import { Link } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
-import { ArrowLeft, Trophy, Swords, RefreshCw, Share2, Crown, Medal } from "lucide-react";
+import { ArrowLeft, Trophy, Swords, RefreshCw, Share2, Crown, Medal, Loader2 } from "lucide-react";
 import {
-  getLeaderboard, getHandle, saveHandle, clearHandle, getRank, getEntry,
+  subscribeLeaderboard, getHandle, saveHandle, clearHandle,
   LeaderboardEntry,
 } from "@/lib/leaderboard";
 
@@ -41,23 +41,32 @@ function shareToX(handle: string, rank: number, entry: LeaderboardEntry | null) 
 
 export default function Leaderboard() {
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
+  const [loading, setLoading] = useState(true);
   const [handle, setHandle] = useState(getHandle);
   const [inputVal, setInputVal] = useState("");
   const [editing, setEditing] = useState(!getHandle());
-  const [copied, setCopied] = useState(false);
 
-  const reload = useCallback(() => setEntries(getLeaderboard()), []);
-  useEffect(() => { reload(); }, [reload]);
+  // Subscribe to real-time Firestore leaderboard
+  useEffect(() => {
+    const unsub = subscribeLeaderboard((data, isLoading) => {
+      setEntries(data);
+      setLoading(isLoading);
+    });
+    return unsub;
+  }, []);
 
-  const myEntry = handle ? getEntry(handle) : null;
-  const myRank = handle ? getRank(handle) : -1;
+  const myRank = handle
+    ? entries.findIndex((e) => e.handle.toLowerCase() === handle.toLowerCase()) + 1
+    : -1;
+  const myEntry = handle
+    ? entries.find((e) => e.handle.toLowerCase() === handle.toLowerCase()) ?? null
+    : null;
 
   const handleSave = () => {
     if (!inputVal.trim()) return;
     saveHandle(inputVal);
     setHandle(getHandle());
     setEditing(false);
-    reload();
   };
 
   const handleClear = () => {
@@ -98,14 +107,15 @@ export default function Leaderboard() {
           <Trophy size={16} className="text-yellow-400" />
           <span className="font-game text-sm tracking-widest text-zinc-300">LEADERBOARD</span>
         </div>
-        <motion.button
-          whileHover={{ scale: 1.08 }} whileTap={{ scale: 0.95 }}
-          onClick={reload}
-          className="text-zinc-600 hover:text-zinc-400 transition-colors"
-          title="Refresh"
-        >
-          <RefreshCw size={14} />
-        </motion.button>
+        <div className="flex items-center gap-2">
+          {loading && <Loader2 size={13} className="text-purple-400 animate-spin" />}
+          {!loading && (
+            <span className="text-[9px] text-emerald-500 font-game tracking-widest uppercase flex items-center gap-1">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse inline-block" />
+              LIVE
+            </span>
+          )}
+        </div>
       </header>
 
       <main className="relative z-10 flex-1 flex flex-col items-center px-4 pb-8 gap-5 max-w-2xl mx-auto w-full">
@@ -118,7 +128,7 @@ export default function Leaderboard() {
           <h1 className="font-game text-4xl text-white tracking-widest" style={{ textShadow: "0 0 24px rgba(236,72,153,0.7), 3px 3px 0 #7c3aed" }}>
             HALL OF FAME
           </h1>
-          <p className="text-zinc-500 text-xs mt-1 tracking-wider">The 10K Squad — Season 1</p>
+          <p className="text-zinc-500 text-xs mt-1 tracking-wider">The 10K Squad — Season 1 · Global Rankings</p>
         </motion.div>
 
         {/* My handle card */}
@@ -169,10 +179,10 @@ export default function Leaderboard() {
                       <p className="text-white font-bold text-sm">{handle}</p>
                       {myEntry ? (
                         <p className="text-zinc-500 text-[10px]">
-                          Rank #{myRank} · {myEntry.wins}W {myEntry.losses}L · {myEntry.totalScore} pts
+                          {myRank > 0 ? `Rank #${myRank} · ` : ""}{myEntry.wins}W {myEntry.losses}L · {myEntry.totalScore} pts
                         </p>
                       ) : (
-                        <p className="text-zinc-600 text-[10px]">Play a game to appear on the board!</p>
+                        <p className="text-zinc-600 text-[10px]">Play a game to appear on the global board!</p>
                       )}
                     </div>
                   </div>
@@ -217,7 +227,12 @@ export default function Leaderboard() {
             <span className="text-right">Score</span>
           </div>
 
-          {entries.length === 0 ? (
+          {loading ? (
+            <div className="flex flex-col items-center justify-center py-12 gap-3">
+              <Loader2 size={28} className="text-purple-400 animate-spin" />
+              <p className="text-zinc-600 text-xs font-game tracking-widest">LOADING GLOBAL RANKS...</p>
+            </div>
+          ) : entries.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-12 gap-3">
               <Swords size={28} className="text-zinc-700" />
               <p className="text-zinc-600 text-xs font-game tracking-widest">NO BATTLES YET</p>
@@ -276,7 +291,7 @@ export default function Leaderboard() {
         </motion.div>
 
         {/* Share row */}
-        {entries.length > 0 && handle && (
+        {!loading && entries.length > 0 && handle && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
